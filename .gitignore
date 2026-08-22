@@ -1,0 +1,27 @@
+# Next.js & Frontend build outputs
+attendance_system_v2/out/
+attendance_system_v2/.next/
+attendance_admin/dist/
+
+# Dependencies
+**/node_modules/
+
+# Python / Django
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.pdf
+
+# Environment files
+.env
+.env.local
+
+# Keystore & Android release keys
+*.jks
+*.keystore
+keystore.properties
+
+# IDE & OS files
+.idea/
+.vscode/
+Thumbs.db
