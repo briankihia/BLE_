@@ -1,0 +1,213 @@
+import React, { useState, useEffect } from 'react';
+import { User, Mail, Phone, LogOut, Settings, Camera, Fingerprint, CheckCircle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/context/AuthContext';
+import { apiRequest, endpoints } from '@/lib/api';
+import FaceRegistration from './FaceRegistration';
+import { useTerminology } from '@/hooks/use-terminology';
+
+interface ProfileData {
+  name: string;
+  id: string;
+  email: string;
+  phone: string;
+  department: string;
+  role: 'student' | 'lecturer' | 'admin';
+  avatar?: string;
+}
+
+export default function ProfileView({ userRole }: { userRole: 'student' | 'lecturer' | 'admin' }) {
+  const { user, logout } = useAuth();
+  const router = useRouter();
+  const [isFaceRegOpen, setIsFaceRegOpen] = useState(false);
+  const [biometricStatus, setBiometricStatus] = useState({
+    has_face_registered: false,
+    has_fingerprint_registered: false
+  });
+  const [isLoadingStatus, setIsLoadingStatus] = useState(false);
+
+  useEffect(() => {
+    const fetchBiometricStatus = async () => {
+      if (userRole !== 'student') return;
+
+      setIsLoadingStatus(true);
+      try {
+        const status = await apiRequest<{ has_face_registered: boolean, has_fingerprint_registered: boolean }>(endpoints.biometricStatus);
+        setBiometricStatus(status);
+      } catch (error) {
+        console.error('Failed to fetch biometric status', error);
+      } finally {
+        setIsLoadingStatus(false);
+      }
+    };
+
+    fetchBiometricStatus();
+  }, [userRole]);
+
+  if (!user) {
+    return <div>Loading profile...</div>;
+  }
+
+  const terms = useTerminology();
+
+  const getRoleId = () => {
+    if (user.profile_data?.student_id) return user.profile_data.student_id;
+    if (user.profile_data?.employee_id) return user.profile_data.employee_id;
+    const prefix = user.tenant_type === 'ENTERPRISE' ? 'EMP' : 'STU';
+    return `${prefix}-${user.id}`;
+  };
+
+  const profileData = {
+    name: `${user.first_name} ${user.last_name}`,
+    id: getRoleId(),
+    email: user.email,
+    phone: '+254 712 345 678', // Placeholder
+    department: user.profile_data?.department || 'General Department',
+    field2: user.profile_data?.major || user.profile_data?.job_title || 'General Member',
+    role: user.role,
+  };
+
+  return (
+    <div className="w-full max-w-md mx-auto min-h-[calc(100vh-80px)] pb-24 text-[#F2F3EF]">
+      {/* Profile Header */}
+      <div className="pt-8 pb-6 px-6 text-center border-b border-[#1C1F25]">
+        <div className="w-[66px] h-[66px] rounded-full mx-auto mb-3.5 bg-[#191C22] border border-[#24272E] flex items-center justify-center shadow-inner">
+          <svg className="w-7 h-7 text-[#8A8F99]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" />
+          </svg>
+        </div>
+        <div className="font-display font-semibold text-[18px] text-[#F2F3EF] tracking-tight">{profileData.name}</div>
+        <div className="font-mono text-[11.5px] text-[#4B505A] mt-1 tracking-wider uppercase">
+          {profileData.id} {user.tenant_name ? `· ${user.tenant_name}` : '· JKUAT'}
+        </div>
+        <div className="inline-block mt-3.5 bg-[#2B3163] text-[#AEB8FF] font-medium text-[11px] px-3.5 py-1 rounded-full border border-[#34397A] tracking-wide">
+          {profileData.role === 'student' ? terms.attendee : profileData.role === 'lecturer' ? terms.facilitator : 'Admin'}
+        </div>
+      </div>
+
+      {/* Enrollment & Biometrics Section */}
+      <div className="p-5 space-y-3">
+        <div className="font-mono text-[10px] text-[#4B505A] uppercase tracking-wider px-1">Biometric Credentials</div>
+
+        {/* Face Recognition Card */}
+        <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
+          <div className={`w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center ${
+            biometricStatus.has_face_registered 
+              ? 'bg-[#173F38] text-[#3ED6B8]' 
+              : 'bg-[#191C22] border border-[#24272E] text-[#8A8F99]'
+          }`}>
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="7" width="18" height="14" rx="2" />
+              <path d="M8 7V5a4 4 0 018 0v2" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Face recognition</div>
+            <div className="text-[11.5px] text-[#4B505A] truncate">128-d encrypted vector</div>
+          </div>
+          {biometricStatus.has_face_registered ? (
+            <div className="font-mono text-[10px] text-[#3ED6B8] tracking-wider font-semibold">ENROLLED</div>
+          ) : (
+            <button
+              onClick={() => setIsFaceRegOpen(true)}
+              disabled={isLoadingStatus}
+              className="text-[12px] font-medium text-[#5B6EF5] bg-[#2B3163] hover:bg-[#34397A] border border-[#34397A] px-3.5 py-1.5 rounded-lg transition-colors"
+            >
+              {isLoadingStatus ? '...' : 'Set up'}
+            </button>
+          )}
+        </div>
+
+        {/* Fingerprint Card */}
+        <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
+          <div className={`w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center ${
+            biometricStatus.has_fingerprint_registered 
+              ? 'bg-[#173F38] text-[#3ED6B8]' 
+              : 'bg-[#191C22] border border-[#24272E] text-[#8A8F99]'
+          }`}>
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 12l2 2 4-4" />
+              <circle cx="12" cy="12" r="9" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Fingerprint</div>
+            <div className="text-[11.5px] text-[#4B505A] truncate">WebAuthn device key</div>
+          </div>
+          {biometricStatus.has_fingerprint_registered ? (
+            <div className="font-mono text-[10px] text-[#3ED6B8] tracking-wider font-semibold">ENROLLED</div>
+          ) : (
+            <button
+              onClick={() => router.push('/register-biometrics')}
+              disabled={isLoadingStatus}
+              className="text-[12px] font-medium text-[#5B6EF5] bg-[#2B3163] hover:bg-[#34397A] border border-[#34397A] px-3.5 py-1.5 rounded-lg transition-colors"
+            >
+              {isLoadingStatus ? '...' : 'Set up'}
+            </button>
+          )}
+        </div>
+
+        {/* Beacon Pairing Card */}
+        <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
+          <div className="w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center bg-[#173F38] text-[#3ED6B8]">
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M6.5 6.5l11 11L12 22V2l5.5 5.5-11 11"/>
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Beacon pairing</div>
+            <div className="text-[11.5px] text-[#4B505A] truncate">Auto-detect classroom devices</div>
+          </div>
+          <div className="font-mono text-[10px] text-[#3ED6B8] tracking-wider font-semibold">ACTIVE</div>
+        </div>
+
+        {/* Academic Details */}
+        <div className="pt-3">
+          <div className="font-mono text-[10px] text-[#4B505A] uppercase tracking-wider px-1 mb-2">Academic Profile</div>
+          <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 space-y-3">
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-[#8A8F99]">{terms.field1Label}</span>
+              <span className="font-medium text-[#F2F3EF]">{profileData.department}</span>
+            </div>
+            <div className="border-t border-[#1C1F25] pt-2.5 flex justify-between items-center text-xs">
+              <span className="text-[#8A8F99]">{terms.field2Label}</span>
+              <span className="font-medium text-[#F2F3EF]">{profileData.field2}</span>
+            </div>
+            <div className="border-t border-[#1C1F25] pt-2.5 flex justify-between items-center text-xs">
+              <span className="text-[#8A8F99]">Email</span>
+              <span className="font-medium text-[#F2F3EF] truncate max-w-[180px]">{profileData.email}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="pt-4 space-y-2.5">
+          <button
+            onClick={() => router.push('/privacy')}
+            className="w-full py-3 bg-[#131519] hover:bg-[#191C22] border border-[#1C1F25] text-[#8A8F99] hover:text-[#F2F3EF] rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-2"
+          >
+            <Settings size={15} />
+            Privacy Policy & Data Rights
+          </button>
+          <button
+            onClick={logout}
+            className="w-full py-3 bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] border border-[#E5484D]/25 rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-2"
+          >
+            <LogOut size={15} />
+            Logout
+          </button>
+        </div>
+      </div>
+
+      {/* Face Registration Modal */}
+      <FaceRegistration
+        isOpen={isFaceRegOpen}
+        onClose={() => setIsFaceRegOpen(false)}
+        onSuccess={() => {
+          setBiometricStatus(prev => ({ ...prev, has_face_registered: true }));
+        }}
+      />
+    </div>
+  );
+}

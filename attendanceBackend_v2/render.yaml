@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: attendance-backend
+    runtime: docker
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: 'false'
+      - key: DATABASE_URL
+        sync: false
+      - key: FERNET_KEY
+        sync: false
+      - key: DJANGO_SETTINGS_MODULE
+        value: attendance_system.settings
+      - key: PYTHONPATH
+        value: /app/attendance_system
+    disk:
+      name: attendance-media
+      mountPath: /app/attendance_system/media
+      sizeGB: 1
+
