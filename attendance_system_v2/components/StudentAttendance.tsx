@@ -287,7 +287,7 @@ export default function StudentAttendance() {
                     </span>
                 </div>
                 <div className="font-mono text-[11px] text-[#4B505A]">
-                    {verificationStatus === 'SCANNING' ? '−58 dBm' : verificationStatus === 'VERIFIED' ? 'CONNECTED' : 'STANDBY'}
+                    {verificationStatus === 'SCANNING' ? 'OPTIMAL' : verificationStatus === 'VERIFIED' ? 'CONNECTED' : 'STANDBY'}
                 </div>
             </div>
 
@@ -305,7 +305,7 @@ export default function StudentAttendance() {
                         <div 
                             onClick={() => startNativeScan()}
                             className="w-[150px] h-[150px] relative flex items-center justify-center mb-7 cursor-pointer group"
-                            title="Click to scan for beacon"
+                            title="Click to scan for attendance signal"
                         >
                             <div className="absolute rounded-full border border-[#173F38] w-[150px] h-[150px]" />
                             <div className="absolute rounded-full border border-[#173F38] w-[110px] h-[110px]" />
@@ -323,12 +323,12 @@ export default function StudentAttendance() {
                         </div>
 
                         <div className="font-display font-semibold text-[17px] text-[#F2F3EF] mb-2">
-                            {verificationStatus === 'SCANNING' ? 'Searching for beacon' : 'Ready to scan'}
+                            {verificationStatus === 'SCANNING' ? 'Scanning for class signal' : 'Ready to scan'}
                         </div>
                         <div className="text-[12.5px] text-[#8A8F99] text-center leading-relaxed max-w-[240px] mb-4">
                             {verificationStatus === 'SCANNING' 
-                                ? "Stay near the lecturer's device. Check-in confirms automatically once a signal is found." 
-                                : "Tap the radar circle to scan for nearby attendance beacons."}
+                                ? "Stay inside the lecture room. Check-in confirms automatically once in range." 
+                                : "Tap the radar circle to scan for the active class signal."}
                         </div>
 
                         {verificationStatus === 'IDLE' && (
@@ -336,7 +336,7 @@ export default function StudentAttendance() {
                                 onClick={() => startNativeScan()}
                                 className="bg-[#2B3163] hover:bg-[#34397A] text-[#AEB8FF] border border-[#34397A] font-display font-medium text-xs px-4 py-2 rounded-xl"
                             >
-                                Tap to Scan Beacon
+                                Tap to Connect
                             </Button>
                         )}
                     </div>
@@ -349,7 +349,7 @@ export default function StudentAttendance() {
                         </div>
                         <div className="font-display font-semibold text-[17px] text-[#3ED6B8] mb-2">Signal Detected</div>
                         <div className="text-[12.5px] text-[#8A8F99] text-center max-w-[240px] mb-6">
-                            Establishing encrypted connection with attendance session...
+                            Establishing secure connection with attendance session...
                         </div>
                     </div>
                 )}
@@ -360,7 +360,7 @@ export default function StudentAttendance() {
                             <CheckCircle className="w-8 h-8 text-[#3ED6B8]" />
                         </div>
                         <div>
-                            <div className="font-display font-semibold text-[18px] text-[#F2F3EF] mb-1.5">Class Beacon Verified</div>
+                            <div className="font-display font-semibold text-[18px] text-[#F2F3EF] mb-1.5">Class Signal Verified</div>
                             <div className="text-[12.5px] text-[#8A8F99] max-w-[240px] mx-auto">
                                 Session link established. Confirm your identity to finalize attendance.
                             </div>
@@ -369,7 +369,7 @@ export default function StudentAttendance() {
                             onClick={() => setVerificationStatus('IN_PROGRESS')}
                             className="w-full h-12 bg-[#5B6EF5] hover:bg-[#5B6EF5]/90 text-white font-display font-semibold rounded-xl transition-all shadow-md active:scale-95"
                         >
-                            Start Biometric Verification
+                            Start Identity Verification
                         </Button>
                     </div>
                 )}
@@ -397,7 +397,7 @@ export default function StudentAttendance() {
                         <div>
                             <div className="font-display font-semibold text-[19px] text-[#3ED6B8] mb-1">Check-in Confirmed</div>
                             <div className="text-[12.5px] text-[#8A8F99] max-w-[240px]">
-                                Your attendance signature has been cryptographically recorded.
+                                Your attendance signature has been securely recorded.
                             </div>
                         </div>
                         {sessionId && <PresenceTracker sessionId={sessionId} />}
@@ -433,7 +433,7 @@ export default function StudentAttendance() {
                         <div className="font-mono text-[9px] text-[#4B505A] tracking-wider mt-0.5">ELAPSED</div>
                     </div>
                     <div className="text-center flex-1">
-                        <div className="font-mono text-[12.5px] text-[#F2F3EF] font-medium">BLE 5.0</div>
+                        <div className="font-mono text-[12.5px] text-[#F2F3EF] font-medium">SECURE LINK</div>
                         <div className="font-mono text-[9px] text-[#4B505A] tracking-wider mt-0.5">PROTOCOL</div>
                     </div>
                 </div>
@@ -441,6 +441,7 @@ export default function StudentAttendance() {
         </div>
     );
 }
+
 
 
 

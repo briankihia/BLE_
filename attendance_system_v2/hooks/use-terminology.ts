@@ -16,12 +16,12 @@ export const Terminology = {
     field1Label: "Department",
     field2Label: "Degree Program",
     classAttendance: "Class Attendance",
-    biometricStatusCheck: "Only students can check biometric status",
+    biometricStatusCheck: "Only students can check verification status",
     verifyIdentityPrompt: "How would you like to verify your attendance?",
     classroomSignalVerified: "Class Signal Verified",
-    classroomBeaconScanning: "Searching for BLE Beacon...",
-    lecturerSignalPrompt: "Make sure you are near the lecturer. The system is scanning for the active attendance signal...",
-    verifyIdentitySuccess: "Please proceed with biometric verification to record your attendance.",
+    classroomBeaconScanning: "Scanning for class signal...",
+    lecturerSignalPrompt: "Stay inside the lecture room. The system is scanning for the active session signal...",
+    verifyIdentitySuccess: "Please proceed with identity verification to record your attendance.",
     attendanceSavedSuccess: "Attendance Recorded with Signature!",
     presenceLoggedSuccess: "Your presence has been officially logged. You can now close this screen.",
     
@@ -29,7 +29,7 @@ export const Terminology = {
     startAttendanceSession: "Start Attendance Session",
     courseCodePlaceholder: "Course Code (e.g., CS101)",
     venuePlaceholder: "Class Venue / Room (e.g., Hall 4)",
-    startSessionBtn: "Start Session",
+    startSessionBtn: "Activate Session",
     endSessionBtn: "End Session",
     locationAccessRequired: "Location access is required to verify your presence in the classroom.",
     manualEntryBtn: "Manual Entry",
@@ -38,8 +38,8 @@ export const Terminology = {
     manualEntryPlaceholder: "Student ID / Reg No",
     verifyStudentBtn: "Verify Student",
     classLabel: "Class",
-    broadcastTokenBtn: "Broadcast Token",
-    waitingForScans: "Waiting for scans..."
+    broadcastTokenBtn: "Broadcast Signal",
+    waitingForScans: "Waiting for attendees..."
   },
   ENTERPRISE: {
     attendee: "Employee",
@@ -56,12 +56,12 @@ export const Terminology = {
     field1Label: "Division/Department",
     field2Label: "Job Title",
     classAttendance: "Shift Clock-in",
-    biometricStatusCheck: "Only employees can check biometric status",
+    biometricStatusCheck: "Only employees can check verification status",
     verifyIdentityPrompt: "How would you like to verify your shift clock-in?",
     classroomSignalVerified: "Shift Signal Verified",
-    classroomBeaconScanning: "Searching for Supervisor Beacon...",
-    lecturerSignalPrompt: "Make sure you are near the supervisor or work site. The system is scanning for the active shift signal...",
-    verifyIdentitySuccess: "Please proceed with biometric verification to clock in for your shift.",
+    classroomBeaconScanning: "Scanning for shift signal...",
+    lecturerSignalPrompt: "Stay inside the work site. The system is scanning for the active shift signal...",
+    verifyIdentitySuccess: "Please proceed with identity verification to clock in for your shift.",
     attendanceSavedSuccess: "Shift Clock-in Recorded with Signature!",
     presenceLoggedSuccess: "Your clock-in has been officially logged. You can now close this screen.",
     
@@ -69,7 +69,7 @@ export const Terminology = {
     startAttendanceSession: "Start Shift / Activity Session",
     courseCodePlaceholder: "Shift / Task Code (e.g., SHIFT-A)",
     venuePlaceholder: "Location / Room (e.g., Conference Room B)",
-    startSessionBtn: "Start Shift",
+    startSessionBtn: "Activate Shift",
     endSessionBtn: "End Shift",
     locationAccessRequired: "Location access is required to verify your presence at the work site.",
     manualEntryBtn: "Manual Entry",
@@ -78,7 +78,7 @@ export const Terminology = {
     manualEntryPlaceholder: "Employee ID",
     verifyStudentBtn: "Verify Employee",
     classLabel: "Shift",
-    broadcastTokenBtn: "Broadcast Token",
+    broadcastTokenBtn: "Broadcast Signal",
     waitingForScans: "Waiting for logs..."
   }
 };
@@ -88,3 +88,4 @@ export function useTerminology() {
   const type = (user?.tenant_type || 'CAMPUS') as 'CAMPUS' | 'ENTERPRISE';
   return Terminology[type];
 }
+

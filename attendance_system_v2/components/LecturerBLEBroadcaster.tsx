@@ -186,21 +186,21 @@ export default function LecturerBLEBroadcaster({ sessionId, onClose }: LecturerB
 
                 <div className="text-center space-y-1">
                     {isBroadcasting ? (
-                        <p className="text-blue-400 font-mono font-bold animate-pulse text-base tracking-wider">BROADCASTING</p>
+                        <p className="text-[#5B6EF5] font-mono font-bold animate-pulse text-base tracking-wider">ZONE BROADCASTING</p>
                     ) : (
-                        <p className="text-zinc-500 font-mono font-bold text-base tracking-wider">IDLE</p>
+                        <p className="text-zinc-500 font-mono font-bold text-base tracking-wider">STANDBY</p>
                     )}
-                    <p className="text-zinc-400 text-xs">BLE Token Active — Students in range will automatically connect</p>
+                    <p className="text-[#8A8F99] text-xs">Session Signal Active — Attendees in range will automatically connect</p>
                 </div>
 
                 {/* Connection Status & Timer pill */}
-                <div className="flex items-center justify-between text-xs text-zinc-400 font-mono bg-zinc-900 border border-zinc-800 px-4 py-2 rounded-full w-full">
+                <div className="flex items-center justify-between text-xs text-[#8A8F99] font-mono bg-[#131519] border border-[#1C1F25] px-4 py-2 rounded-full w-full">
                     <div className="flex items-center gap-2">
-                        <div className={`w-2 h-2 rounded-full ${readyState === ReadyState.OPEN ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                        <div className={`w-2 h-2 rounded-full ${readyState === ReadyState.OPEN ? 'bg-[#3ED6B8] shadow-[0_0_0_2px_#173F38]' : 'bg-[#E5484D]'}`} />
                         <span className="capitalize">{connectionStatus}</span>
                     </div>
                     <div>
-                        <span>Rotates in: {timeLeft}s</span>
+                        <span>Sync in: {timeLeft}s</span>
                     </div>
                 </div>
             </div>

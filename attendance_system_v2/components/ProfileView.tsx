@@ -86,9 +86,9 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
         </div>
       </div>
 
-      {/* Enrollment & Biometrics Section */}
+      {/* Enrollment & Security Section */}
       <div className="p-5 space-y-3">
-        <div className="font-mono text-[10px] text-[#4B505A] uppercase tracking-wider px-1">Biometric Credentials</div>
+        <div className="font-mono text-[10px] text-[#4B505A] uppercase tracking-wider px-1">Security & Pass Credentials</div>
 
         {/* Face Recognition Card */}
         <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
@@ -103,8 +103,8 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
             </svg>
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Face recognition</div>
-            <div className="text-[11.5px] text-[#4B505A] truncate">128-d encrypted vector</div>
+            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Face Recognition</div>
+            <div className="text-[11.5px] text-[#4B505A] truncate">Encrypted Digital Pass</div>
           </div>
           {biometricStatus.has_face_registered ? (
             <div className="font-mono text-[10px] text-[#3ED6B8] tracking-wider font-semibold">ENROLLED</div>
@@ -132,8 +132,8 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
             </svg>
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Fingerprint</div>
-            <div className="text-[11.5px] text-[#4B505A] truncate">WebAuthn device key</div>
+            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Touch / Fingerprint</div>
+            <div className="text-[11.5px] text-[#4B505A] truncate">Device Security Passkey</div>
           </div>
           {biometricStatus.has_fingerprint_registered ? (
             <div className="font-mono text-[10px] text-[#3ED6B8] tracking-wider font-semibold">ENROLLED</div>
@@ -148,7 +148,7 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
           )}
         </div>
 
-        {/* Beacon Pairing Card */}
+        {/* Auto-Attendance Check-in Card */}
         <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
           <div className="w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center bg-[#173F38] text-[#3ED6B8]">
             <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -156,8 +156,8 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
             </svg>
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Beacon pairing</div>
-            <div className="text-[11.5px] text-[#4B505A] truncate">Auto-detect classroom devices</div>
+            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Auto-Check In</div>
+            <div className="text-[11.5px] text-[#4B505A] truncate">Smart proximity detection</div>
           </div>
           <div className="font-mono text-[10px] text-[#3ED6B8] tracking-wider font-semibold">ACTIVE</div>
         </div>
