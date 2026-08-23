@@ -1,4 +1,4 @@
-package com.biometric.attendance;
+package com.briankihia.biometricattendance;
 
 import com.getcapacitor.BridgeActivity;
 

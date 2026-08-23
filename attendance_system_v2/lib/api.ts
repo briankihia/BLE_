@@ -1,12 +1,24 @@
-const DEFAULT_API_URL = 'https://attendancebackend-v2-hlfy.onrender.com';
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
+import { getRemoteApiUrl, getCachedApiUrl } from './firebaseConfig';
 
 interface RequestOptions extends RequestInit {
   token?: string;
 }
 
+// Prefetch remote config on client startup
+if (typeof window !== 'undefined') {
+  getRemoteApiUrl().catch(() => {});
+}
+
+export async function getBaseUrl(): Promise<string> {
+  return await getRemoteApiUrl();
+}
+
+export function getBaseUrlSync(): string {
+  return getCachedApiUrl();
+}
+
 export function getSocketUrl(endpoint: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
+  const baseUrl = getCachedApiUrl();
   const protocol = baseUrl.startsWith('https') ? 'wss' : 'ws';
   const host = baseUrl.replace(/^https?:\/\//, '');
   return `${protocol}://${host}${endpoint}`;
@@ -31,7 +43,8 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
     ...customConfig,
   };
 
-  const url = `${BASE_URL}${endpoint}`;
+  const baseUrl = await getBaseUrl();
+  const url = `${baseUrl}${endpoint}`;
   console.log(`[API] Requesting: ${url}`, config);
 
   try {
