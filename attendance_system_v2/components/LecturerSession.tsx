@@ -253,7 +253,7 @@ export default function LecturerSession() {
             <div className="w-full max-w-md bg-[#131519] border border-[#1C1F25] rounded-[18px] p-6 shadow-xl space-y-6">
                 <div className="text-center space-y-1">
                     <div className="font-display font-semibold text-xl text-[#F2F3EF]">{terms.startAttendanceSession}</div>
-                    <div className="font-mono text-[10.5px] text-[#4B505A] tracking-wider uppercase">BROADCAST BEACON SESSION</div>
+                    <div className="font-mono text-[10.5px] text-[#4B505A] tracking-wider uppercase">ACTIVATE ATTENDANCE ZONE</div>
                 </div>
 
                 <div className="space-y-4">
@@ -277,7 +277,7 @@ export default function LecturerSession() {
                         disabled={loading}
                         className="w-full h-12 bg-[#5B6EF5] hover:bg-[#5B6EF5]/90 text-white font-display font-semibold rounded-xl text-sm transition-all shadow-md active:scale-95 disabled:opacity-50"
                     >
-                        {loading ? 'Starting Broadcast...' : terms.startSessionBtn}
+                        {loading ? 'Activating Zone...' : terms.startSessionBtn}
                     </button>
                     
                     <p className="text-[11px] text-center font-mono text-[#4B505A]">

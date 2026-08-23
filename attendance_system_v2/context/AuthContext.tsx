@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { apiRequest, endpoints } from '@/lib/api';
 
 interface User {
     id: number;
@@ -93,30 +94,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const fetchProfile = async () => {
         try {
-            // Need the current token
             const currentToken = token || localStorage.getItem('auth_token');
             if (!currentToken) return;
 
-            // Import dynamically to avoid circular dep issues if any, though likely fine here
-            // But better: use the apiRequest helper which handles auth header automatically if token is in localStorage
-            // We need to import endpoints, let's assume it's available or we move this logic
-            // Actually, we can't easily import apiRequest here due to circular dependency if apiRequest uses useAuth
-            // But apiRequest uses localStorage fallback, so it's fine.
-            // We need to import apiRequest and endpoints. 
-            // Let's rely on the component calling this to handle the import and pass data? 
-            // No, context should handle it.
-            // Let's skip importing apiRequest here to avoid circular dep risk and just use fetch directly or move apiRequest out.
-            // Or, just implement a simple fetch here.
-
-            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://attendancebackend-v2-hlfy.onrender.com'}/api/auth/profile/`, {
-                headers: {
-                    'Authorization': `Bearer ${currentToken}`
-                }
+            const updatedUser = await apiRequest<User>(endpoints.profile, {
+                token: currentToken
             });
 
-            if (res.ok) {
-                const updatedUser = await res.json();
-                if (updatedUser.role) updatedUser.role = updatedUser.role.toLowerCase();
+            if (updatedUser) {
+                if (updatedUser.role) updatedUser.role = updatedUser.role.toLowerCase() as any;
                 setUser(updatedUser);
                 localStorage.setItem('auth_user', JSON.stringify(updatedUser));
                 console.log('[AuthContext] Profile updated');

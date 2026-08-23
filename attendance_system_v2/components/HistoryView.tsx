@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { CalendarDays, Clock, MapPin, Users, ChevronRight, ArrowLeft, Download, CheckCircle2, XCircle } from 'lucide-react';
-import { apiRequest, endpoints } from '@/lib/api';
+import { apiRequest, endpoints, getBaseUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { toast } from 'sonner';
@@ -146,15 +146,14 @@ export default function HistoryView({
     setView('list');
   };
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     if (!selectedSession) return;
     setDownloadingPdf(true);
     const toastId = toast.loading("Generating PDF Report...");
     
     try {
-      const DEFAULT_API_URL = 'https://attendancebackend-v2-hlfy.onrender.com';
-      const BASE_URL = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
-      const url = `${BASE_URL}${endpoints.exportPDF(selectedSession.id)}?token=${localStorage.getItem('auth_token')}`;
+      const baseUrl = await getBaseUrl();
+      const url = `${baseUrl}${endpoints.exportPDF(selectedSession.id)}?token=${localStorage.getItem('auth_token')}`;
 
       // Setting window.location.href starts the download in the browser natively 
       // without leaving the current page because the backend returns an attachment content-disposition header.

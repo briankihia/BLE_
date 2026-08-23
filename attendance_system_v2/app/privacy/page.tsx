@@ -53,16 +53,16 @@ export default function PrivacyPolicyPage() {
               </h2>
               <ul className="list-disc pl-5 space-y-2">
                 <li>
-                  <strong>Personal & Academic Information:</strong> Name, Email, Student/Employee ID, and Class/Session enrollment details for identity verification.
+                  <strong>Account & Academic Information:</strong> Name, Email, Student/Employee identifier, and Course enrollment information required for institutional authentication and record-keeping.
                 </li>
                 <li>
-                  <strong>Biometric Data & Camera Access:</strong> The app utilizes the device camera and native biometric hardware (Fingerprint, Face Unlock) solely for on-device identity verification during attendance registration and check-in. Raw biometric credentials remain secured within the device hardware (Android Keystore / Secure Enclave) and are not stored in raw form on external servers.
+                  <strong>Identity Verification Data:</strong> The application may access on-device verification features and the camera to authenticate user identity during attendance sessions. Biometric verifications are processed locally using your device's built-in security features; raw biometric templates are not stored on our external servers.
                 </li>
                 <li>
-                  <strong>Bluetooth Low Energy (BLE) & Proximity:</strong> The app requests Bluetooth permissions (<code>BLUETOOTH_SCAN</code>, <code>BLUETOOTH_ADVERTISE</code>, <code>BLUETOOTH_CONNECT</code>) strictly to verify physical classroom presence through nearby beacon/session discovery. BLE is used with the <code>neverForLocation</code> flag and is not used to track or derive GPS coordinates.
+                  <strong>Presence Verification & Proximity:</strong> Short-range wireless connectivity is utilized solely to confirm physical presence within authorized attendance sessions. We do not collect, track, or store your geographical or GPS location.
                 </li>
                 <li>
-                  <strong>Device & Network Information:</strong> Basic device telemetry (OS version, device model) to maintain session integrity and diagnose connection errors.
+                  <strong>Diagnostic & Session Data:</strong> Technical device identifiers (such as operating system version and app performance metrics) are processed to secure user sessions and ensure service reliability.
                 </li>
               </ul>
             </section>
@@ -73,10 +73,10 @@ export default function PrivacyPolicyPage() {
                 3. How We Use Your Information
               </h2>
               <ul className="list-disc pl-5 space-y-1">
-                <li>Authenticating authorized students and faculty members.</li>
-                <li>Recording and generating accurate attendance logs for scheduled classes.</li>
-                <li>Preventing attendance proxying through proximity and biometric verification.</li>
-                <li>We <strong>do not</strong> sell, rent, or trade personal data to third parties or advertisers.</li>
+                <li>Authenticating authorized participants and administrators.</li>
+                <li>Accurately recording attendance timestamps for authorized sessions.</li>
+                <li>Maintaining academic and institutional integrity.</li>
+                <li>We <strong>do not</strong> sell, rent, monetize, or disclose personal data to third parties or advertisers.</li>
               </ul>
             </section>
 
