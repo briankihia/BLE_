@@ -101,8 +101,9 @@ export default function PrivacyPolicyPage() {
               <div className="bg-slate-100 dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
                 <p className="font-semibold text-slate-900 dark:text-slate-100">How to request data deletion:</p>
                 <ol className="list-decimal pl-5 space-y-1">
+                  <li>Online Request Form: Visit our dedicated <Link href="/delete-account" className="text-primary underline font-medium">Account & Data Deletion Portal</Link>.</li>
                   <li>In the app: Navigate to your <strong>Profile &gt; Settings &gt; Delete Account</strong>.</li>
-                  <li>Via Email: Send an account deletion request to your institutional administrator or contact our support team at <code>privacy@biometricattendance.app</code> with your registered student/employee ID.</li>
+                  <li>Via Email: Send an account deletion request to our support team at <code>privacy@biometricattendance.app</code> with your registered student/employee ID.</li>
                 </ol>
                 <p className="text-xs text-muted-foreground pt-1">
                   Upon receiving a deletion request, all personal identifiers, biometric registration records, and session history will be permanently deleted from active databases within 30 days.
