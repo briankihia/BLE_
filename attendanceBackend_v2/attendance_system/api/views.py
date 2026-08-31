@@ -15,6 +15,29 @@ def get_tenant_context(request):
         tenant = getattr(request.user, 'tenant', None)
     return tenant
 
+from api.throttling import (
+    AuthAnonRateThrottle,
+    BiometricRateThrottle,
+    HandshakeRateThrottle,
+    HeartbeatRateThrottle,
+    AdminRateThrottle,
+)
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+
+class CustomTokenObtainPairView(TokenObtainPairView):
+    """
+    Login endpoint with strict rate limiting to prevent brute-force attacks.
+    """
+    throttle_classes = [AuthAnonRateThrottle]
+
+
+class CustomTokenRefreshView(TokenRefreshView):
+    """
+    Token refresh endpoint with rate limiting.
+    """
+    throttle_classes = [AuthAnonRateThrottle]
+
+
 class HealthCheckView(APIView):
     permission_classes = [permissions.AllowAny]
     def get(self, request):
@@ -23,6 +46,7 @@ class HealthCheckView(APIView):
 
 class RegisterView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def post(self, request):
         tenant = request.user.tenant
@@ -264,6 +288,7 @@ class LecturerSessionDetailView(APIView):
 
 class ScanView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [HandshakeRateThrottle]
 
     def post(self, request):
         # Lecturer scans student
@@ -355,6 +380,7 @@ class ScanView(APIView):
 
 class BiometricView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [BiometricRateThrottle]
 
     def post(self, request):
         if request.user.role != 'STUDENT':
@@ -416,6 +442,7 @@ from api.services import generate_qr_payload, decrypt_payload, decrypt_ble_hands
 
 class VerifyHandshakeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [HandshakeRateThrottle]
 
     def post(self, request):
         if request.user.role != 'STUDENT':
@@ -505,6 +532,7 @@ class ClientLogView(APIView):
 
 class HeartbeatView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [HeartbeatRateThrottle]
 
     def post(self, request):
         if request.user.role != 'STUDENT':
@@ -553,6 +581,7 @@ class HeartbeatView(APIView):
 
 class GenerateQRView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [HandshakeRateThrottle]
 
     def get(self, request):
         if request.user.role != 'STUDENT':
@@ -575,6 +604,7 @@ class FaceRegisterView(APIView):
     Expects a base64 encoded image.
     """
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [BiometricRateThrottle]
 
     def post(self, request):
         if request.user.role != 'STUDENT':
@@ -586,6 +616,10 @@ class FaceRegisterView(APIView):
         image_data = request.data.get('image')
         if not image_data:
              return Response({"error": "No image provided"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Defense against CPU/Memory Exhaustion DoS: Clamp base64 string size (max ~4MB base64 ~ 3MB image)
+        if len(image_data) > 4 * 1024 * 1024:
+             return Response({"error": "Image payload too large. Maximum supported size is 3MB."}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
 
         try:
             # Decode base64 and handle optional prefix
@@ -647,6 +681,7 @@ class FaceVerifyView(APIView):
     Matches current capture against registered signature.
     """
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [BiometricRateThrottle]
 
     def post(self, request):
         if request.user.role != 'STUDENT':
@@ -657,6 +692,10 @@ class FaceVerifyView(APIView):
 
         if not session_id or not image_data:
              return Response({"error": "Missing parameters (session_id or image)"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Defense against CPU/Memory Exhaustion DoS: Clamp base64 string size (max ~4MB base64 ~ 3MB image)
+        if len(image_data) > 4 * 1024 * 1024:
+             return Response({"error": "Image payload too large. Maximum supported size is 3MB."}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
 
         # Check existing record
         session = get_object_or_404(LectureSession, id=session_id)
@@ -763,6 +802,7 @@ from webauthn import options_to_json
 
 class BiometricRegisterChallengeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [BiometricRateThrottle]
 
     def post(self, request):
         if request.user.credential_id:
@@ -788,6 +828,7 @@ class BiometricRegisterChallengeView(APIView):
 
 class BiometricRegisterVerifyView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [BiometricRateThrottle]
 
     def post(self, request):
         user = request.user
@@ -809,6 +850,7 @@ class BiometricRegisterVerifyView(APIView):
 
 class BiometricChallengeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [BiometricRateThrottle]
 
     def get(self, request):
         options = generate_challenge(request.user)
@@ -830,6 +872,7 @@ class BiometricChallengeView(APIView):
 
 class BiometricVerifyView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [BiometricRateThrottle]
 
     def post(self, request):
         if request.user.role != 'STUDENT':
@@ -1246,6 +1289,7 @@ class ExportSessionPDFView(APIView):
 
 class AdminDashboardOverviewView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
         tenant = get_tenant_context(request)
@@ -1367,6 +1411,7 @@ class AdminDashboardOverviewView(APIView):
 
 class AdminDashboardSessionsView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
         tenant = get_tenant_context(request)
@@ -1398,6 +1443,7 @@ class AdminDashboardSessionsView(APIView):
 
 class AdminDashboardRiskStudentsView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
         tenant = get_tenant_context(request)
@@ -1435,6 +1481,7 @@ class AdminDashboardRiskStudentsView(APIView):
 
 class AdminDashboardSecurityView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
         device_binding = 28
@@ -1461,6 +1508,7 @@ class AdminDashboardSecurityView(APIView):
 
 class AdminDashboardAskView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def post(self, request):
         query = request.data.get('query', '')
@@ -1473,6 +1521,7 @@ class AdminDashboardAskView(APIView):
 
 class AdminDashboardUsersView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
         tenant = get_tenant_context(request)
@@ -1554,6 +1603,7 @@ class AdminDashboardUsersView(APIView):
 
 class AdminDashboardResetDeviceView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def post(self, request, username):
         tenant = get_tenant_context(request)
@@ -1572,6 +1622,7 @@ class AdminDashboardResetDeviceView(APIView):
 
 class AdminDashboardUserDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def put(self, request, username):
         tenant = get_tenant_context(request)
@@ -1624,6 +1675,7 @@ class AdminDashboardUserDetailView(APIView):
 
 class AdminDashboardTenantsView(APIView):
     permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
         if not request.user.is_superuser or request.user.tenant is not None:
