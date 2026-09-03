@@ -68,6 +68,13 @@ export default function LecturerBLEBroadcaster({ sessionId, onClose }: LecturerB
             if (!isEnabled.enabled) {
                 toast.error('Please turn on Bluetooth to start broadcasting.');
                 await logToServer('WARNING', 'Bluetooth is disabled on the device.');
+                try {
+                    if (typeof (BluetoothLowEnergy as any).openBluetoothSettings === 'function') {
+                        await (BluetoothLowEnergy as any).openBluetoothSettings();
+                    }
+                } catch {
+                    // Ignore settings navigation failure
+                }
                 return false;
             }
 

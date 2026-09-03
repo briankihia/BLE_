@@ -13,7 +13,8 @@ asgiref==3.8.1
 
 # Production / Deployment
 gunicorn==23.0.0
-uvicorn==0.34.0
+uvicorn[standard]==0.34.0
+websockets==14.2
 whitenoise==6.11.0
 dj-database-url==3.1.1
 psycopg2-binary==2.9.10
