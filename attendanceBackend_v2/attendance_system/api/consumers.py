@@ -45,14 +45,14 @@ class LecturerSessionConsumer(AsyncWebsocketConsumer):
         self.user = self.scope["user"]
         self.session_id = self.scope['url_route']['kwargs']['session_id']
         
-        if self.user.is_anonymous or self.user.role != 'LECTURER':
-            print(f" [WS CONNECT REJECTED] Anonymous or non-lecturer user tried connecting to session {self.session_id}")
+        if self.user.is_anonymous or (str(self.user.role).upper() != 'LECTURER' and not self.user.is_superuser and not self.user.is_staff):
+            print(f" [WS CONNECT REJECTED] User '{self.user}' (role: {getattr(self.user, 'role', None)}) not authorized for session {self.session_id}")
             await self.close()
             return
             
         # Verify ownership
         is_owner = await self.is_session_owner(self.session_id, self.user)
-        if not is_owner:
+        if not is_owner and not self.user.is_superuser:
             print(f" [WS CONNECT REJECTED] Lecturer '{self.user.username}' is not owner of active session {self.session_id}")
             await self.close()
             return

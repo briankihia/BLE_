@@ -16,18 +16,20 @@ interface LecturerBLEBroadcasterProps {
 
 export default function LecturerBLEBroadcaster({ sessionId, onClose }: LecturerBLEBroadcasterProps) {
     const { token } = useAuth();
+    const effectiveToken = token || (typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null);
     const [qrPayload, setQrPayload] = useState<string>('');
     const [isBroadcasting, setIsBroadcasting] = useState(false);
     const [timeLeft, setTimeLeft] = useState(30);
     const [isInitialized, setIsInitialized] = useState(false);
 
-    const socketUrl = getSocketUrl(`/ws/lecturer/session/${sessionId}/`);
+    const socketUrl = (sessionId && effectiveToken)
+        ? getSocketUrl(`/ws/lecturer/session/${sessionId}/?token=${encodeURIComponent(effectiveToken)}`)
+        : null;
 
     const { lastMessage, readyState } = useWebSocket(socketUrl, {
         shouldReconnect: () => true,
-        reconnectAttempts: 10,
-        reconnectInterval: 3000,
-        queryParams: token ? { token } : undefined,
+        reconnectAttempts: 15,
+        reconnectInterval: 2000,
     });
 
     const logToServer = async (level: string, message: string) => {
