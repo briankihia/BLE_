@@ -44,32 +44,40 @@ export const Sessions: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {sessions.map((s, i) => {
-                const verifiedPercentage = Math.round((s.verified / s.enrolled) * 100);
-                const statusCls = s.status === 'Completed' ? 'verified' : (s.status === 'In progress' ? 'left' : 'rejected');
-                return (
-                  <tr key={i}>
-                    <td>{s.id}</td>
-                    <td>{s.course}</td>
-                    <td>{s.lecturer}</td>
-                    <td>{s.hall}</td>
-                    <td>{s.enrolled}</td>
-                    <td>
-                      {s.verified} <span style={{ color: 'var(--ink-faint)' }}>({verifiedPercentage}%)</span>
-                    </td>
-                    <td>{s.leftEarly}</td>
-                    <td>{s.avgVerify}</td>
-                    <td>
-                      <span className={`badge ${statusCls}`}>{s.status}</span>
-                    </td>
-                  </tr>
-                );
-              })}
+              {sessions.length === 0 ? (
+                <tr>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--ink-faint)', fontStyle: 'italic' }}>
+                    No sessions recorded yet. Active sessions will appear here in real-time when started.
+                  </td>
+                </tr>
+              ) : (
+                sessions.map((s, i) => {
+                  const verifiedPercentage = s.enrolled > 0 ? Math.round((s.verified / s.enrolled) * 100) : 0;
+                  const statusCls = s.status === 'Completed' ? 'verified' : (s.status === 'In progress' ? 'left' : 'rejected');
+                  return (
+                    <tr key={i}>
+                      <td>{s.id}</td>
+                      <td>{s.course}</td>
+                      <td>{s.lecturer}</td>
+                      <td>{s.hall}</td>
+                      <td>{s.enrolled}</td>
+                      <td>
+                        {s.verified} <span style={{ color: 'var(--ink-faint)' }}>({verifiedPercentage}%)</span>
+                      </td>
+                      <td>{s.leftEarly}</td>
+                      <td>{s.avgVerify}</td>
+                      <td>
+                        <span className={`badge ${statusCls}`}>{s.status}</span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
         <div className="subtle-table-note">
-          Showing today's {sessions.length} {terms.sessionPlural.toLowerCase()}. BLE tokens rotate every 60s per {terms.session.toLowerCase()}; stale-token rejections are logged under Security &amp; Integrity.
+          Showing {sessions.length} {terms.sessionPlural.toLowerCase()}. BLE tokens rotate dynamically per session; presence updates stream in real-time.
         </div>
       </div>
     </>

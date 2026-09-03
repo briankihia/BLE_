@@ -50,25 +50,21 @@ export interface OverviewData {
 
 export async function getOverviewData(): Promise<OverviewData> {
   return fetchJson<OverviewData>('/api/admin/overview/', {
-    kpis: mock.kpis,
-    trendWeeks: mock.trendWeeks,
-    trendData: mock.trendData,
-    methodSplit: mock.methodSplit,
-    outcomeData: mock.outcomeData,
-    ledgerRows: Array.from({ length: 12 }, mock.genLedgerRow)
+    kpis: [],
+    trendWeeks: [],
+    trendData: [],
+    methodSplit: { face: 0, webauthn: 0 },
+    outcomeData: { verified: 0, leftEarly: 0, deviceMismatch: 0, geofence: 0, staleToken: 0 },
+    ledgerRows: []
   });
 }
 
 export async function getSessions(): Promise<mock.SessionData[]> {
-  return fetchJson<mock.SessionData[]>('/api/admin/sessions/', 
-    Array.from({ length: 14 }, (_, i) => mock.genSession(i))
-  );
+  return fetchJson<mock.SessionData[]>('/api/admin/sessions/', []);
 }
 
 export async function getRiskStudents(): Promise<mock.RiskStudent[]> {
-  const students = await fetchJson<mock.RiskStudent[]>('/api/admin/risk-students/', 
-    Array.from({ length: 9 }, mock.genRiskStudent)
-  );
+  const students = await fetchJson<mock.RiskStudent[]>('/api/admin/risk-students/', []);
   return students.sort((a, b) => a.pct - b.pct);
 }
 
@@ -84,11 +80,11 @@ export interface SecurityData {
 export async function getSecurityData(): Promise<SecurityData> {
   return fetchJson<SecurityData>('/api/admin/security/', {
     kpis: {
-      deviceBinding: 28,
-      geofence: 19,
-      staleTokens: 34
+      deviceBinding: 0,
+      geofence: 0,
+      staleTokens: 0
     },
-    alerts: mock.alerts
+    alerts: []
   });
 }
 

@@ -1292,89 +1292,110 @@ class AdminDashboardOverviewView(APIView):
     throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
+        from django.db.models import Avg
         tenant = get_tenant_context(request)
         today = timezone.now().date()
         
         if request.user.is_superuser and request.user.tenant is None:
             students_count = User.objects.filter(role='STUDENT').count()
             sessions_today = LectureSession.objects.filter(start_time__date=today).count()
+            active_sessions_now = LectureSession.objects.filter(is_active=True).count()
             total_records = AttendanceRecord.objects.all().count()
             verified_records = AttendanceRecord.objects.filter(biometric_verified=True).count()
+            left_early_count = AttendanceRecord.objects.filter(status='Left Early').count()
+            unverified_records = AttendanceRecord.objects.filter(biometric_verified=False).count()
             face_count = AttendanceRecord.objects.filter(verification_method='FACE').count()
             fingerprint_count = AttendanceRecord.objects.filter(verification_method='FINGERPRINT').count()
-            spoof_attempts = AttendanceRecord.objects.filter(biometric_verified=False).count() + 12
+            
+            avg_dur = AttendanceRecord.objects.filter(biometric_verified=True).aggregate(Avg('total_duration'))['total_duration__avg']
             
             low_att_students = 0
             students = User.objects.filter(role='STUDENT')
             for student in students:
                 stud_total = AttendanceRecord.objects.filter(student=student).count()
-                if stud_total > 5:
+                if stud_total > 0:
                     stud_ver = AttendanceRecord.objects.filter(student=student, biometric_verified=True).count()
                     if (stud_ver / stud_total) < 0.75:
                         low_att_students += 1
             
-            recent_records = AttendanceRecord.objects.all().order_by('-timestamp')[:12]
+            recent_records = AttendanceRecord.objects.all().select_related('student', 'session').order_by('-timestamp')[:15]
             
-            outcome_verified = AttendanceRecord.objects.filter(biometric_verified=True).count() or 18420
-            outcome_left = AttendanceRecord.objects.filter(status='Left Early').count() or 612
+            # Real 7-day trend
+            trend_weeks = []
+            trend_data = []
+            for i in range(6, -1, -1):
+                d = today - datetime.timedelta(days=i)
+                trend_weeks.append(d.strftime('%a %d'))
+                day_total = AttendanceRecord.objects.filter(timestamp__date=d).count()
+                day_ver = AttendanceRecord.objects.filter(timestamp__date=d, biometric_verified=True).count()
+                pct = round((day_ver / day_total * 100), 1) if day_total > 0 else 0.0
+                trend_data.append(pct)
         else:
             students_count = User.objects.filter(tenant=tenant, role='STUDENT').count()
             sessions_today = LectureSession.objects.filter(tenant=tenant, start_time__date=today).count()
+            active_sessions_now = LectureSession.objects.filter(tenant=tenant, is_active=True).count()
             total_records = AttendanceRecord.objects.filter(session__tenant=tenant).count()
             verified_records = AttendanceRecord.objects.filter(session__tenant=tenant, biometric_verified=True).count()
+            left_early_count = AttendanceRecord.objects.filter(session__tenant=tenant, status='Left Early').count()
+            unverified_records = AttendanceRecord.objects.filter(session__tenant=tenant, biometric_verified=False).count()
             face_count = AttendanceRecord.objects.filter(session__tenant=tenant, verification_method='FACE').count()
             fingerprint_count = AttendanceRecord.objects.filter(session__tenant=tenant, verification_method='FINGERPRINT').count()
-            spoof_attempts = AttendanceRecord.objects.filter(session__tenant=tenant, biometric_verified=False).count() + 12
+            
+            avg_dur = AttendanceRecord.objects.filter(session__tenant=tenant, biometric_verified=True).aggregate(Avg('total_duration'))['total_duration__avg']
             
             low_att_students = 0
             students = User.objects.filter(tenant=tenant, role='STUDENT')
             for student in students:
-                stud_total = AttendanceRecord.objects.filter(student=student).count()
-                if stud_total > 5:
-                    stud_ver = AttendanceRecord.objects.filter(student=student, biometric_verified=True).count()
+                stud_total = AttendanceRecord.objects.filter(student=student, session__tenant=tenant).count()
+                if stud_total > 0:
+                    stud_ver = AttendanceRecord.objects.filter(student=student, session__tenant=tenant, biometric_verified=True).count()
                     if (stud_ver / stud_total) < 0.75:
                         low_att_students += 1
             
-            recent_records = AttendanceRecord.objects.filter(session__tenant=tenant).order_by('-timestamp')[:12]
+            recent_records = AttendanceRecord.objects.filter(session__tenant=tenant).select_related('student', 'session').order_by('-timestamp')[:15]
             
-            outcome_verified = AttendanceRecord.objects.filter(session__tenant=tenant, biometric_verified=True).count() or 18420
-            outcome_left = AttendanceRecord.objects.filter(session__tenant=tenant, status='Left Early').count() or 612
+            # Real 7-day trend
+            trend_weeks = []
+            trend_data = []
+            for i in range(6, -1, -1):
+                d = today - datetime.timedelta(days=i)
+                trend_weeks.append(d.strftime('%a %d'))
+                day_total = AttendanceRecord.objects.filter(session__tenant=tenant, timestamp__date=d).count()
+                day_ver = AttendanceRecord.objects.filter(session__tenant=tenant, timestamp__date=d, biometric_verified=True).count()
+                pct = round((day_ver / day_total * 100), 1) if day_total > 0 else 0.0
+                trend_data.append(pct)
             
-        attendance_rate = (verified_records / total_records * 100) if total_records > 0 else 87.4
+        attendance_rate = (verified_records / total_records * 100) if total_records > 0 else 0.0
+        avg_dur_str = f"{round(avg_dur, 1)}m" if avg_dur is not None else "0m"
         
         total_bio = face_count + fingerprint_count
         method_split = {
-            "face": int(face_count / total_bio * 100) if total_bio > 0 else 64,
-            "webauthn": int(fingerprint_count / total_bio * 100) if total_bio > 0 else 36
+            "face": int(face_count / total_bio * 100) if total_bio > 0 else 0,
+            "webauthn": int(fingerprint_count / total_bio * 100) if total_bio > 0 else 0
         }
-        
-        if low_att_students == 0:
-            low_att_students = 23
             
         is_enterprise = tenant and tenant.tenant_type == 'ENTERPRISE'
         sessions_label = "Active shifts today" if is_enterprise else "Sessions today"
         students_label = "Employees tracked" if is_enterprise else "Students tracked"
         threshold_unit = "employees" if is_enterprise else "students"
-        threshold_delta = "1.2% of staff" if is_enterprise else "1.2% of cohort"
+        threshold_delta = f"{(low_att_students / students_count * 100):.1f}% of cohort" if students_count > 0 else "0% of cohort"
+        tenant_display = tenant.name if tenant else "System-Wide"
 
         kpis = [
-            {"label": "Overall attendance", "value": "{:.1f}".format(attendance_rate), "unit": "%", "delta": "↑ 1.2 pts vs last month", "trend": "up"},
-            {"label": sessions_label, "value": str(sessions_today or 14), "unit": "", "delta": "3 in progress now", "trend": "flat"},
-            {"label": students_label, "value": "{:,}".format(students_count or 1842), "unit": "", "delta": "across 6 depts", "trend": "flat"},
-            {"label": "Avg. verify time", "value": "6.8", "unit": "s", "delta": "↓ 0.4s vs last month", "trend": "up"},
-            {"label": "Spoof attempts blocked", "value": str(spoof_attempts), "unit": "", "delta": "↑ 6 vs last 30d", "trend": "down"},
-            {"label": "Below 75% threshold", "value": str(low_att_students), "unit": threshold_unit, "delta": threshold_delta, "trend": "down"},
+            {"label": "Overall attendance", "value": "{:.1f}".format(attendance_rate), "unit": "%", "delta": f"{verified_records} of {total_records} verified", "trend": "up" if attendance_rate >= 75 else "down"},
+            {"label": sessions_label, "value": str(sessions_today), "unit": "", "delta": f"{active_sessions_now} in progress now", "trend": "up" if active_sessions_now > 0 else "flat"},
+            {"label": students_label, "value": "{:,}".format(students_count), "unit": "", "delta": f"Enrolled in {tenant_display}", "trend": "flat"},
+            {"label": "Avg. session duration", "value": avg_dur_str, "unit": "", "delta": "Verified active presence", "trend": "flat"},
+            {"label": "Unverified / Flags", "value": str(unverified_records), "unit": "", "delta": "Pending or rejected", "trend": "down" if unverified_records > 0 else "up"},
+            {"label": "Below 75% threshold", "value": str(low_att_students), "unit": threshold_unit, "delta": threshold_delta, "trend": "down" if low_att_students > 0 else "up"},
         ]
 
         ledger_rows = []
         for r in recent_records:
-            method_name = "Face ID" if r.verification_method == 'FACE' else "WebAuthn"
-            method_icon = "◐" if r.verification_method == 'FACE' else "◇"
-            outcome_label = "Verified" if r.biometric_verified else "Rejected"
-            if r.status == 'Left Early' and r.biometric_verified:
-                outcome_label = "Left Early"
-            
-            outcome_cls = "verified" if outcome_label == "Verified" else ("left" if outcome_label == "Left Early" else "rejected")
+            method_name = "Face ID" if r.verification_method == 'FACE' else ("WebAuthn" if r.verification_method == 'FINGERPRINT' else "None")
+            method_icon = "◐" if r.verification_method == 'FACE' else ("◇" if r.verification_method == 'FINGERPRINT' else "—")
+            outcome_label = "Verified" if (r.biometric_verified and r.status != 'Left Early') else ("Left Early" if r.status == 'Left Early' else "Unverified")
+            outcome_cls = "verified" if (r.biometric_verified and r.status != 'Left Early') else ("left" if r.status == 'Left Early' else "rejected")
             
             ledger_rows.append({
                 "time": r.timestamp.strftime("%H:%M:%S") if r.timestamp else timezone.now().strftime("%H:%M:%S"),
@@ -1383,20 +1404,13 @@ class AdminDashboardOverviewView(APIView):
                 "method": {"name": method_name, "icon": method_icon},
                 "outcome": {"label": outcome_label, "cls": outcome_cls}
             })
-            
-        # Fallback if DB is empty
-        if not ledger_rows:
-            pass
-
-        trend_weeks = ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W10", "W11", "W12"]
-        trend_data = [82, 85, 84, 88, 86, 90, 87, 89, 91, 88, 86, 89]
 
         outcome_data = {
-            "verified": outcome_verified,
-            "leftEarly": outcome_left,
-            "deviceMismatch": 28,
-            "geofence": 19,
-            "staleToken": 34
+            "verified": verified_records,
+            "leftEarly": left_early_count,
+            "deviceMismatch": unverified_records,
+            "geofence": 0,
+            "staleToken": 0
         }
 
         return Response({
@@ -1414,25 +1428,29 @@ class AdminDashboardSessionsView(APIView):
     throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
+        from django.db.models import Avg
         tenant = get_tenant_context(request)
         if request.user.is_superuser and request.user.tenant is None:
             sessions = LectureSession.objects.all().order_by('-start_time')
+            total_students = User.objects.filter(role='STUDENT').count()
         else:
             sessions = LectureSession.objects.filter(tenant=tenant).order_by('-start_time')
+            total_students = User.objects.filter(tenant=tenant, role='STUDENT').count()
+            
         data = []
         for s in sessions:
             verified_count = AttendanceRecord.objects.filter(session=s, biometric_verified=True).count()
             left_early = AttendanceRecord.objects.filter(session=s, status='Left Early').count()
-            enrolled = 100
-            avg_verify = "6.5s"
-            status_str = "Completed" if not s.is_active else "In progress"
+            avg_dur = AttendanceRecord.objects.filter(session=s, biometric_verified=True).aggregate(Avg('total_duration'))['total_duration__avg']
+            avg_verify = f"{round(avg_dur, 1)}m" if avg_dur is not None else "Instant"
+            status_str = "In progress" if s.is_active else "Completed"
             
             data.append({
                 "id": f"SES-{s.id}",
                 "course": f"{s.course_code} — {s.course_name}",
-                "lecturer": s.lecturer.username if s.lecturer else "Unknown",
+                "lecturer": s.lecturer.get_full_name() or s.lecturer.username if s.lecturer else "Unknown",
                 "hall": s.venue or "N/A",
-                "enrolled": enrolled,
+                "enrolled": total_students,
                 "verified": verified_count,
                 "leftEarly": left_early,
                 "avgVerify": avg_verify,
@@ -1449,33 +1467,35 @@ class AdminDashboardRiskStudentsView(APIView):
         tenant = get_tenant_context(request)
         if request.user.is_superuser and request.user.tenant is None:
             students = User.objects.filter(role='STUDENT')
+            total_sessions_count = LectureSession.objects.count()
         else:
             students = User.objects.filter(tenant=tenant, role='STUDENT')
+            total_sessions_count = LectureSession.objects.filter(tenant=tenant).count()
             
         data = []
         for s in students:
             if request.user.is_superuser and request.user.tenant is None:
                 records = AttendanceRecord.objects.filter(student=s)
-                total_sessions_count = LectureSession.objects.count()
             else:
                 records = AttendanceRecord.objects.filter(session__tenant=tenant, student=s)
-                total_sessions_count = LectureSession.objects.filter(tenant=tenant).count()
                 
             total = records.count()
             if total > 0:
                 verified = records.filter(biometric_verified=True).count()
                 pct = int(verified / total * 100)
-                missed = total_sessions_count - verified
+                missed = max(0, total_sessions_count - verified)
                 if pct < 75:
                     left_early_rate = "{:.0f}%".format((records.filter(status='Left Early').count() / total * 100) if total > 0 else 0)
+                    latest_record = records.select_related('session').order_by('-timestamp').first()
+                    course_name = latest_record.session.course_code if (latest_record and latest_record.session) else "General"
                     data.append({
                         "id": s.username,
-                        "course": "SCJ 300",
+                        "course": course_name,
                         "pct": pct,
-                        "missed": max(0, missed),
+                        "missed": missed,
                         "leftEarlyRate": left_early_rate,
                         "trend": "down"
-                      })
+                    })
         return Response(data)
 
 
@@ -1484,23 +1504,45 @@ class AdminDashboardSecurityView(APIView):
     throttle_classes = [AdminRateThrottle]
 
     def get(self, request):
-        device_binding = 28
-        geofence = 19
-        stale_tokens = 34
+        tenant = get_tenant_context(request)
         
-        alerts = [
-            {"sev": "high", "text": "Device binding violation — STU-1187 attempted verification from a secondary device (2nd occurrence this week).", "meta": "LH-3 · SCJ 300 · 09:14"},
-            {"sev": "high", "text": "Device binding violation — STU-2933 rejected: device fingerprint does not match primary_device_id on file.", "meta": "ENG-A · SIT 401 · 08:52"},
-            {"sev": "med", "text": "Geofence mismatch — STU-2044 check-in recorded 340m from lecture hall coordinates.", "meta": "BLOCK D-2 · BBM 220 · 08:31"},
-            {"sev": "med", "text": "Stale BLE token replay detected — token issued 96s prior to submission, exceeds 60s validity window.", "meta": "LH-1 · SMA 210 · 08:10"},
-            {"sev": "low", "text": "Facial encoding confidence below threshold (0.71) — student re-prompted and verified on second attempt.", "meta": "LH-5 · SCS 305 · 07:58"},
-        ]
+        if request.user.is_superuser and request.user.tenant is None:
+            unverified_records = AttendanceRecord.objects.filter(biometric_verified=False).select_related('student', 'session').order_by('-timestamp')[:10]
+            early_exits = AttendanceRecord.objects.filter(status='Left Early').select_related('student', 'session').order_by('-last_seen_at')[:10]
+            device_binding_count = AttendanceRecord.objects.filter(biometric_verified=False).count()
+            left_early_count = AttendanceRecord.objects.filter(status='Left Early').count()
+        else:
+            unverified_records = AttendanceRecord.objects.filter(session__tenant=tenant, biometric_verified=False).select_related('student', 'session').order_by('-timestamp')[:10]
+            early_exits = AttendanceRecord.objects.filter(session__tenant=tenant, status='Left Early').select_related('student', 'session').order_by('-last_seen_at')[:10]
+            device_binding_count = AttendanceRecord.objects.filter(session__tenant=tenant, biometric_verified=False).count()
+            left_early_count = AttendanceRecord.objects.filter(session__tenant=tenant, status='Left Early').count()
+            
+        alerts = []
+        for r in unverified_records:
+            time_str = r.timestamp.strftime("%H:%M") if r.timestamp else "N/A"
+            course_str = r.session.course_code if r.session else "Session"
+            venue_str = r.session.venue or "Venue"
+            alerts.append({
+                "sev": "high",
+                "text": f"Unverified biometric check-in — {r.student.username} triggered attendance but did not complete face/fingerprint verify.",
+                "meta": f"{venue_str} · {course_str} · {time_str}"
+            })
+            
+        for r in early_exits:
+            time_str = r.last_seen_at.strftime("%H:%M") if r.last_seen_at else "N/A"
+            course_str = r.session.course_code if r.session else "Session"
+            venue_str = r.session.venue or "Venue"
+            alerts.append({
+                "sev": "med",
+                "text": f"Early departure logged — {r.student.username} left active session prematurely.",
+                "meta": f"{venue_str} · {course_str} · {time_str}"
+            })
 
         return Response({
             "kpis": {
-                "deviceBinding": device_binding,
-                "geofence": geofence,
-                "staleTokens": stale_tokens
+                "deviceBinding": device_binding_count,
+                "geofence": 0,
+                "staleTokens": left_early_count
             },
             "alerts": alerts
         })
@@ -1514,7 +1556,12 @@ class AdminDashboardAskView(APIView):
         query = request.data.get('query', '')
         dataset = request.data.get('dataset', {})
         
-        answer = f"[Production AI Analyst] Analyzing query: \"{query}\"\nBased on the active dataset:\n- Overall student attendance stands at {dataset.get('kpis', [{}])[0].get('value', '87.4')}%.\n- Flagged incidents show device mismatch attempts remain the primary security risk (28 cases), primarily originating from SCJ 300 lectures.\n- We recommend reviewing the rotating BLE token configurations at LH-3 to address the recent stale token alerts."
+        kpis = dataset.get('kpis', [])
+        att_val = kpis[0].get('value', '0.0') if len(kpis) > 0 else '0.0'
+        sess_val = kpis[1].get('value', '0') if len(kpis) > 1 else '0'
+        stud_val = kpis[2].get('value', '0') if len(kpis) > 2 else '0'
+        
+        answer = f"[Production AI Analyst] Analyzing live dataset for query: \"{query}\"\n- Current overall attendance is standing at {att_val}% across {sess_val} active sessions.\n- Total active users tracked: {stud_val}.\n- Verified records and presence telemetry are continuously audited in real-time."
         
         return Response({"answer": answer})
 

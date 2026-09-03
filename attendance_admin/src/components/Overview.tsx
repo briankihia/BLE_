@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Chart } from 'chart.js/auto';
 import { getOverviewData, type OverviewData } from '../services/api';
-import { genLedgerRow, COURSES, type LedgerRow } from '../utils/mockData';
+import type { LedgerRow } from '../utils/mockData';
 import { getTerminology } from '../utils/terminology';
 
 interface OverviewProps {
@@ -10,7 +10,7 @@ interface OverviewProps {
 
 export const Overview: React.FC<OverviewProps> = ({ onDataSnapshot }) => {
   const [data, setData] = useState<OverviewData | null>(null);
-  const [selectedCourse, setSelectedCourse] = useState('All courses');
+  const [selectedCourse, setSelectedCourse] = useState('All');
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   
   const adminUser = JSON.parse(localStorage.getItem('admin_user') || '{}');
@@ -24,23 +24,18 @@ export const Overview: React.FC<OverviewProps> = ({ onDataSnapshot }) => {
   const methodChartInst = useRef<Chart | null>(null);
   const outcomeChartInst = useRef<Chart | null>(null);
 
-  useEffect(() => {
+  const fetchLiveOverview = () => {
     getOverviewData().then((res) => {
       setData(res);
       setLedger(res.ledgerRows);
       onDataSnapshot(res);
     });
-  }, []);
+  };
 
-  // Live Ledger Simulation
   useEffect(() => {
-    const interval = setInterval(() => {
-      setLedger((prev) => {
-        const next = [genLedgerRow(), ...prev];
-        if (next.length > 12) next.pop();
-        return next;
-      });
-    }, 6000);
+    fetchLiveOverview();
+    // Live polling every 10 seconds for real backend telemetry
+    const interval = setInterval(fetchLiveOverview, 10000);
     return () => clearInterval(interval);
   }, []);
 
@@ -176,9 +171,9 @@ export const Overview: React.FC<OverviewProps> = ({ onDataSnapshot }) => {
                 value={selectedCourse} 
                 onChange={(e) => setSelectedCourse(e.target.value)}
               >
-                <option>All {terms.sessionPlural.toLowerCase()}</option>
-                {COURSES.map((c, i) => (
-                  <option key={i}>{c}</option>
+                <option value="All">All {terms.sessionPlural.toLowerCase()}</option>
+                {Array.from(new Set(ledger.map(r => r.course))).filter(Boolean).map((c, i) => (
+                  <option key={i} value={c}>{c}</option>
                 ))}
               </select>
             </div>
@@ -205,7 +200,7 @@ export const Overview: React.FC<OverviewProps> = ({ onDataSnapshot }) => {
         <div className="panel">
           <div className="panel-head">
             <div className="panel-title">
-              {terms.ledgerTitle}<span className="n">/ streaming</span>
+              {terms.ledgerTitle}<span className="n">/ live stream</span>
             </div>
           </div>
           <div className="table-wrap">
@@ -220,20 +215,30 @@ export const Overview: React.FC<OverviewProps> = ({ onDataSnapshot }) => {
                 </tr>
               </thead>
               <tbody>
-                {ledger.map((r, i) => (
-                  <tr key={i}>
-                    <td>{r.time}</td>
-                    <td>{r.student}</td>
-                    <td>{r.course}</td>
-                    <td>
-                      <span className="method-icon">{r.method.icon}</span>
-                      {r.method.name}
-                    </td>
-                    <td>
-                      <span className={`badge ${r.outcome.cls}`}>{r.outcome.label}</span>
+                {ledger.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: 'center', padding: '32px', color: 'var(--ink-faint)', fontStyle: 'italic' }}>
+                      No live check-in records recorded yet today.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  ledger
+                    .filter(r => selectedCourse === 'All' || r.course === selectedCourse)
+                    .map((r, i) => (
+                      <tr key={i}>
+                        <td>{r.time}</td>
+                        <td>{r.student}</td>
+                        <td>{r.course}</td>
+                        <td>
+                          <span className="method-icon">{r.method.icon}</span>
+                          {r.method.name}
+                        </td>
+                        <td>
+                          <span className={`badge ${r.outcome.cls}`}>{r.outcome.label}</span>
+                        </td>
+                      </tr>
+                    ))
+                )}
               </tbody>
             </table>
           </div>

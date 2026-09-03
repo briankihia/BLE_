@@ -49,31 +49,39 @@ export const StudentsRisk: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {students.map((s, i) => (
-                <tr key={i}>
-                  <td>
-                    <span className="risk-name">{s.id}</span>
+              {students.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--emerald)', fontStyle: 'italic' }}>
+                    ✓ All enrolled students currently meet or exceed the 75% attendance threshold.
                   </td>
-                  <td>{s.course}</td>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div className="bar" style={{ width: '70px' }}>
-                        <div
-                          className="bar-fill"
-                          style={{
-                            width: `${s.pct}%`,
-                            backgroundColor: s.pct < 65 ? 'var(--rust)' : 'var(--amber)'
-                          }}
-                        ></div>
-                      </div>
-                      {s.pct}%
-                    </div>
-                  </td>
-                  <td>{s.missed}</td>
-                  <td>{s.leftEarlyRate}</td>
-                  <td style={{ color: trendColor[s.trend] }}>{trendArrow[s.trend]}</td>
                 </tr>
-              ))}
+              ) : (
+                students.map((s, i) => (
+                  <tr key={i}>
+                    <td>
+                      <span className="risk-name">{s.id}</span>
+                    </td>
+                    <td>{s.course}</td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div className="bar" style={{ width: '70px' }}>
+                          <div
+                            className="bar-fill"
+                            style={{
+                              width: `${s.pct}%`,
+                              backgroundColor: s.pct < 65 ? 'var(--rust)' : 'var(--amber)'
+                            }}
+                          ></div>
+                        </div>
+                        {s.pct}%
+                      </div>
+                    </td>
+                    <td>{s.missed}</td>
+                    <td>{s.leftEarlyRate}</td>
+                    <td style={{ color: trendColor[s.trend] }}>{trendArrow[s.trend]}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
