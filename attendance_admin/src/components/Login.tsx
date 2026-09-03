@@ -103,14 +103,13 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         <form onSubmit={handleSubmit}>
           {!initialTenant && (
             <div className="login-group">
-              <label className="login-label">Tenant Subdomain</label>
+              <label className="login-label">Tenant Subdomain <span style={{ color: 'var(--ink-faint)', fontSize: '0.8em' }}>(Leave blank for Superadmin)</span></label>
               <input
                 type="text"
                 className="login-field"
                 value={tenantSubdomain}
                 onChange={(e) => setTenantSubdomain(e.target.value)}
-                placeholder="e.g. jkuat"
-                required
+                placeholder="e.g. jkuat (or leave blank for Superadmin)"
                 disabled={loading}
               />
             </div>
