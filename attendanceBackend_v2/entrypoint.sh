@@ -11,5 +11,13 @@ python manage.py migrate --noinput
 echo "Collecting static files..."
 python manage.py collectstatic --noinput
 
-echo "Starting Daphne server on port $PORT..."
-daphne -b 0.0.0.0 -p $PORT attendance_system.asgi:application
+PORT=${PORT:-8000}
+WORKERS=${WEB_CONCURRENCY:-3}
+
+echo "Starting Multi-Worker ASGI Server (Gunicorn + Uvicorn) with $WORKERS workers on port $PORT..."
+exec gunicorn attendance_system.asgi:application \
+    -k uvicorn.workers.UvicornWorker \
+    --workers "$WORKERS" \
+    --bind "0.0.0.0:$PORT" \
+    --access-logfile - \
+    --error-logfile -

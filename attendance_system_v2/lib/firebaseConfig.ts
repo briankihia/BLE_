@@ -1,7 +1,7 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getRemoteConfig, fetchAndActivate, getString } from 'firebase/remote-config';
 
-const DEFAULT_API_URL = 'https://attendancebackend-v2-hlfy.onrender.com';
+const DEFAULT_API_URL = 'http://localhost:8000';
 const STORAGE_KEY = 'remote_api_base_url';
 
 const firebaseConfig = {
@@ -26,10 +26,15 @@ let memoryCachedUrl: string | null = null;
 
 /**
  * Returns the currently known Base API URL synchronously.
- * Reads from memory cache, localStorage, env variable, or default URL.
+ * Reads from env variable, memory cache, localStorage, or default URL.
  */
 export function getCachedApiUrl(): string {
   if (memoryCachedUrl) return memoryCachedUrl;
+
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    memoryCachedUrl = process.env.NEXT_PUBLIC_API_URL;
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
   
   if (typeof window !== 'undefined') {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -39,9 +44,8 @@ export function getCachedApiUrl(): string {
     }
   }
 
-  const defaultUrl = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
-  memoryCachedUrl = defaultUrl;
-  return defaultUrl;
+  memoryCachedUrl = DEFAULT_API_URL;
+  return DEFAULT_API_URL;
 }
 
 /**

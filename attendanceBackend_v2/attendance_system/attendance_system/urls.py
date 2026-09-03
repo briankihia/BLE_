@@ -23,6 +23,7 @@ from api.views import HealthCheckView
 urlpatterns = [
     path('', HealthCheckView.as_view(), name='health-check-root'),
     path('health/', HealthCheckView.as_view(), name='health-check'),
+    path('api/health/', HealthCheckView.as_view(), name='api-health-check'),
     path('admin/', admin.site.urls),
     path('api/', include('api.urls')),
 ]

@@ -71,6 +71,13 @@ class LectureSession(models.Model):
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['lecturer', 'is_active']),
+            models.Index(fields=['tenant', 'is_active']),
+            models.Index(fields=['start_time']),
+        ]
+
     def __str__(self):
         return f"{self.course_code} - {self.start_time.strftime('%Y-%m-%d %H:%M')}"
 
@@ -100,6 +107,11 @@ class AttendanceRecord(models.Model):
 
     class Meta:
         unique_together = ('student', 'session')
+        indexes = [
+            models.Index(fields=['session', 'status']),
+            models.Index(fields=['status', 'last_seen_at']),
+            models.Index(fields=['student', 'timestamp']),
+        ]
 
     def __str__(self):
         return f"{self.student.username} -> {self.session.course_code}"
@@ -110,6 +122,11 @@ class BiometricChallenge(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['user', 'expires_at']),
+        ]
+
     def __str__(self):
         return f"Challenge for {self.user.username} ({self.created_at})"
 
@@ -117,6 +134,12 @@ class BLEHandshake(models.Model):
     session = models.ForeignKey(LectureSession, on_delete=models.CASCADE, related_name='ble_handshakes')
     token = models.CharField(max_length=512)
     timestamp = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['token']),
+            models.Index(fields=['session', 'timestamp']),
+        ]
 
     def __str__(self):
         return f"BLE Token for {self.session.course_code} at {self.timestamp}"

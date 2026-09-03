@@ -4,9 +4,10 @@ djangorestframework==3.16.0
 djangorestframework_simplejwt==5.5.0
 django-cors-headers==4.7.0
 
-# Real-time / WebSockets (Channels)
+# Real-time / WebSockets (Channels) & Caching
 channels==4.2.2
 channels_redis==4.2.1
+django-redis==5.4.0
 daphne==4.2.0
 asgiref==3.8.1
 
