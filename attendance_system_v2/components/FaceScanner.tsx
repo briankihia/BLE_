@@ -20,17 +20,48 @@ export default function FaceScanner({ onCapture, isProcessing = false, label = "
     const [detection, setDetection] = useState<any>(null);
 
     useEffect(() => {
+        let isMounted = true;
+
         const loadModels = async () => {
-            try {
-                const MODEL_URL = '/models';
-                await Promise.all([
-                    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-                    faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-                ]);
-                setIsModelsLoaded(true);
-            } catch (err) {
-                console.error("Failed to load face-api models:", err);
-                setError("Failed to load recognition models. Please ensure models are in /public/models");
+            if (faceapi.nets.tinyFaceDetector.isLoaded && faceapi.nets.faceLandmark68Net.isLoaded) {
+                if (isMounted) setIsModelsLoaded(true);
+                return;
+            }
+
+            const candidateUrls = [
+                '/models',
+                typeof window !== 'undefined' ? `${window.location.origin}/models` : '/models',
+                'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights',
+                'https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights'
+            ];
+
+            let loaded = false;
+            let lastError: any = null;
+
+            for (const url of candidateUrls) {
+                try {
+                    console.log(`[FaceScanner] Attempting to load models from: ${url}`);
+                    await Promise.all([
+                        faceapi.nets.tinyFaceDetector.loadFromUri(url),
+                        faceapi.nets.faceLandmark68Net.loadFromUri(url),
+                    ]);
+                    loaded = true;
+                    console.log(`[FaceScanner] Models successfully loaded from: ${url}`);
+                    break;
+                } catch (err) {
+                    console.warn(`[FaceScanner] Failed to load models from ${url}, trying fallback...`, err);
+                    lastError = err;
+                }
+            }
+
+            if (isMounted) {
+                if (loaded) {
+                    setIsModelsLoaded(true);
+                    setError(null);
+                } else {
+                    console.error("[FaceScanner] All model load candidates failed:", lastError);
+                    setError("Failed to load facial recognition models. Please check your internet connection and camera permissions.");
+                }
             }
         };
 
