@@ -8,7 +8,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { toast } from 'sonner';
 import LecturerBLEBroadcaster from '@/components/LecturerBLEBroadcaster';
 import StatsDashboard from '@/components/StatsDashboard';
-import { Power } from 'lucide-react';
+import { Power, CheckCircle2, Search, UserCheck } from 'lucide-react';
 import { useTerminology } from '@/hooks/use-terminology';
 import {
     Dialog,
@@ -20,15 +20,64 @@ import {
     DialogFooter,
 } from "@/components/ui/dialog"
 
+interface AssignedUnit {
+    id: number;
+    code: string;
+    name: string;
+    description?: string;
+}
+
+interface RosterStudent {
+    id: number;
+    student_id: string;
+    username: string;
+    first_name: string;
+    last_name: string;
+    full_name: string;
+    status: string;
+    is_present: boolean;
+}
+
 export default function LecturerSession() {
     const terms = useTerminology();
     const [sessionId, setSessionId] = useState<number | null>(null);
     const [courseCode, setCourseCode] = useState('');
+    const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
     const [venue, setVenue] = useState('');
     const [loading, setLoading] = useState(false);
     const [isScannerOpen, setIsScannerOpen] = useState(true);
 
+    // Dynamic Assigned Units
+    const [assignedUnits, setAssignedUnits] = useState<AssignedUnit[]>([]);
+    const [loadingUnits, setLoadingUnits] = useState(true);
+
+    // Roster & Manual Verification
+    const [manualOpen, setManualOpen] = useState(false);
+    const [manualStudentId, setManualStudentId] = useState('');
+    const [manualLoading, setManualLoading] = useState(false);
+    const [roster, setRoster] = useState<RosterStudent[]>([]);
+    const [rosterSearch, setRosterSearch] = useState('');
+    const [loadingRoster, setLoadingRoster] = useState(false);
+
+    // Fetch assigned units for lecturer on mount
     useEffect(() => {
+        const fetchAssignedUnits = async () => {
+            try {
+                const data = await apiRequest<AssignedUnit[]>(endpoints.lecturerAssignedUnits);
+                setAssignedUnits(data || []);
+                if (data && data.length > 0 && !courseCode) {
+                    setSelectedUnitId(data[0].id);
+                    setCourseCode(data[0].code);
+                }
+            } catch (err) {
+                console.error("Failed to load assigned units:", err);
+            } finally {
+                setLoadingUnits(false);
+            }
+        };
+
+        fetchAssignedUnits();
+
         const storedId = localStorage.getItem('active_session_id');
         const storedCourse = localStorage.getItem('active_session_course');
         const storedVenue = localStorage.getItem('active_session_venue');
@@ -41,12 +90,32 @@ export default function LecturerSession() {
         }
     }, []);
 
+    // Fetch roster whenever manual dialog opens or session changes
+    useEffect(() => {
+        if (sessionId && manualOpen) {
+            fetchRoster();
+        }
+    }, [sessionId, manualOpen]);
+
+    const fetchRoster = async () => {
+        if (!sessionId) return;
+        setLoadingRoster(true);
+        try {
+            const data = await apiRequest<RosterStudent[]>(endpoints.sessionRoster(sessionId));
+            setRoster(data || []);
+        } catch (err) {
+            console.error("Failed to fetch session roster:", err);
+        } finally {
+            setLoadingRoster(false);
+        }
+    };
+
     const startSession = async () => {
         if (!courseCode) {
-            toast.error('Please enter a ' + terms.course.toLowerCase() + ' code');
+            toast.error('Please select a ' + terms.course.toLowerCase() + ' / unit');
             return;
         }
-        if (!venue) {
+        if (!venue.trim()) {
             toast.error('Please enter a ' + terms.location.toLowerCase());
             return;
         }
@@ -55,12 +124,15 @@ export default function LecturerSession() {
 
         const createSessionWithCoords = async (lat: number | null, lon: number | null) => {
             try {
-                const payload = {
+                const payload: any = {
                     course_code: courseCode,
-                    venue: venue,
+                    venue: venue.trim(),
                     latitude: lat,
                     longitude: lon,
                 };
+                if (selectedUnitId) {
+                    payload.unit_id = selectedUnitId;
+                }
 
                 const response = await apiRequest<{ id: number; message?: string }>(endpoints.startSession, {
                     method: 'POST',
@@ -70,7 +142,7 @@ export default function LecturerSession() {
                 setSessionId(response.id);
                 localStorage.setItem('active_session_id', response.id.toString());
                 localStorage.setItem('active_session_course', courseCode);
-                localStorage.setItem('active_session_venue', venue);
+                localStorage.setItem('active_session_venue', venue.trim());
                 toast.success('Session started successfully!');
             } catch (error: any) {
                 toast.error(error.message || 'Failed to start session');
@@ -114,6 +186,7 @@ export default function LecturerSession() {
             toast.success('Session ended.');
             setSessionId(null);
             setCourseCode('');
+            setSelectedUnitId(null);
             setVenue('');
             localStorage.removeItem('active_session_id');
             localStorage.removeItem('active_session_course');
@@ -125,47 +198,48 @@ export default function LecturerSession() {
         }
     };
 
-    const [manualOpen, setManualOpen] = useState(false);
-    const [manualStudentId, setManualStudentId] = useState('');
-    const [manualLoading, setManualLoading] = useState(false);
-
-    const handleManualVerify = async () => {
-        if (!manualStudentId) return;
+    const handleManualVerify = async (targetStudentId?: string) => {
+        const studentToVerify = targetStudentId || manualStudentId;
+        if (!studentToVerify) {
+            toast.error('Please select or enter a student registration ID');
+            return;
+        }
         setManualLoading(true);
 
         try {
-            // Get location if possible, else send without (backend might require it depends on session)
-            // For manual entry, maybe we skip strict location or try to get it
             let lat, lon;
             try {
                 if ('geolocation' in navigator) {
                     const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-                        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 });
+                        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 });
                     });
                     lat = pos.coords.latitude;
                     lon = pos.coords.longitude;
                 }
             } catch (e) {
-                console.warn('Location failed for manual entry, proceeding without');
+                console.warn('Location failed for manual entry');
             }
 
             const payload = {
-                student_id: manualStudentId,
+                student_id: studentToVerify,
                 session_id: sessionId,
                 lecturer_latitude: lat,
                 lecturer_longitude: lon,
+                manual: true,
             };
 
-            const response = await apiRequest<{ status: string; student: string; message: string }>(endpoints.scanStudent, {
+            const response = await apiRequest<{ status: string; student: { name: string; registration_number: string }; message: string }>(endpoints.scanStudent, {
                 method: 'POST',
                 body: JSON.stringify(payload),
             });
 
             if (navigator.vibrate) navigator.vibrate(200);
 
-            toast.success(`${response.student}: ${response.message || 'Verified manually'}`);
+            const name = response.student?.name || studentToVerify;
+            toast.success(`${name}: Marked Present`);
             setManualStudentId('');
-            setManualOpen(false);
+            // Refresh roster in modal
+            fetchRoster();
 
         } catch (error: any) {
             toast.error(error.message || 'Manual verification failed');
@@ -173,6 +247,15 @@ export default function LecturerSession() {
             setManualLoading(false);
         }
     };
+
+    const filteredRoster = roster.filter(s => {
+        const term = rosterSearch.toLowerCase();
+        return (
+            s.student_id.toLowerCase().includes(term) ||
+            s.username.toLowerCase().includes(term) ||
+            s.full_name.toLowerCase().includes(term)
+        );
+    });
 
     if (sessionId) {
         return (
@@ -183,31 +266,105 @@ export default function LecturerSession() {
                         {terms.classLabel}: <span className="text-primary font-bold">{courseCode}</span> ({venue}) <span className="text-muted-foreground text-xs sm:text-sm">#{sessionId}</span>
                     </div>
                     <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-between sm:justify-end px-2">
+                        {/* MANUAL ENTRY DIALOG (UNIT ROSTER DROPDOWN) */}
                         <Dialog open={manualOpen} onOpenChange={setManualOpen}>
                             <DialogTrigger asChild>
                                 <Button variant="outline" size="sm" className="flex-1 sm:flex-initial text-xs h-9">
+                                    <UserCheck className="w-3.5 h-3.5 mr-1" />
                                     {terms.manualEntryBtn}
                                 </Button>
                             </DialogTrigger>
-                            <DialogContent className="max-w-[90vw] sm:max-w-md">
+                            <DialogContent className="max-w-[95vw] sm:max-w-lg max-h-[85vh] flex flex-col p-5">
                                 <DialogHeader>
-                                    <DialogTitle>{terms.manualEntryTitle}</DialogTitle>
-                                    <DialogDescription>
-                                        {terms.manualEntryDescription}
+                                    <DialogTitle className="text-base sm:text-lg">Manual Attendance Entry</DialogTitle>
+                                    <DialogDescription className="text-xs text-muted-foreground">
+                                        Select an enrolled student taking <strong>{courseCode}</strong> to mark them present instantly.
                                     </DialogDescription>
                                 </DialogHeader>
-                                <div className="py-4">
-                                    <Input
-                                        placeholder={terms.manualEntryPlaceholder}
-                                        value={manualStudentId}
-                                        onChange={(e) => setManualStudentId(e.target.value)}
-                                        onKeyDown={(e) => e.key === 'Enter' && handleManualVerify()}
-                                        className="text-base h-11"
-                                    />
+
+                                {/* Search & Quick Select */}
+                                <div className="space-y-3 py-2 flex-1 overflow-hidden flex flex-col">
+                                    <div className="relative">
+                                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                                        <Input
+                                            placeholder="Search by student name or reg number..."
+                                            value={rosterSearch}
+                                            onChange={(e) => setRosterSearch(e.target.value)}
+                                            className="pl-9 h-10 text-sm"
+                                        />
+                                    </div>
+
+                                    <div className="text-xs font-mono text-muted-foreground uppercase flex justify-between">
+                                        <span>ENROLLED CLASS ROSTER ({filteredRoster.length})</span>
+                                        <span>STATUS</span>
+                                    </div>
+
+                                    {/* Student Roster List */}
+                                    <div className="overflow-y-auto max-h-[260px] space-y-1.5 pr-1">
+                                        {loadingRoster ? (
+                                            <div className="text-center py-6 text-xs text-muted-foreground">Loading unit roster...</div>
+                                        ) : filteredRoster.length === 0 ? (
+                                            <div className="text-center py-6 text-xs text-muted-foreground">
+                                                No enrolled students found. You can enter an ID manually below.
+                                            </div>
+                                        ) : (
+                                            filteredRoster.map(s => (
+                                                <div
+                                                    key={s.id}
+                                                    className="flex items-center justify-between p-2.5 rounded-lg border bg-card/60 hover:bg-muted/40 transition-all text-xs sm:text-sm"
+                                                >
+                                                    <div className="flex flex-col">
+                                                        <span className="font-semibold">{s.full_name}</span>
+                                                        <span className="text-xs font-mono text-muted-foreground">{s.student_id}</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        {s.status === 'Verified' ? (
+                                                            <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                                                                <CheckCircle2 className="w-3.5 h-3.5" /> Present
+                                                            </span>
+                                                        ) : (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="secondary"
+                                                                className="h-8 text-xs bg-primary/10 hover:bg-primary/20 text-primary"
+                                                                disabled={manualLoading}
+                                                                onClick={() => handleManualVerify(s.student_id)}
+                                                            >
+                                                                Verify / Mark
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+
+                                    {/* Manual ID Write-in fallback */}
+                                    <div className="pt-2 border-t mt-2">
+                                        <div className="text-xs text-muted-foreground mb-1.5">Or enter custom Student ID / Reg No:</div>
+                                        <div className="flex gap-2">
+                                            <Input
+                                                placeholder="e.g. STU-1002"
+                                                value={manualStudentId}
+                                                onChange={(e) => setManualStudentId(e.target.value)}
+                                                onKeyDown={(e) => e.key === 'Enter' && handleManualVerify()}
+                                                className="text-sm h-9"
+                                            />
+                                            <Button
+                                                size="sm"
+                                                onClick={() => handleManualVerify()}
+                                                disabled={manualLoading || !manualStudentId}
+                                                className="h-9 px-4 text-xs font-medium"
+                                            >
+                                                {manualLoading ? 'Verifying...' : 'Mark Present'}
+                                            </Button>
+                                        </div>
+                                    </div>
                                 </div>
-                                <DialogFooter>
-                                    <Button onClick={handleManualVerify} disabled={manualLoading} className="w-full sm:w-auto">
-                                        {manualLoading ? 'Verifying...' : terms.verifyStudentBtn}
+
+                                <DialogFooter className="sm:justify-end pt-2">
+                                    <Button variant="outline" size="sm" onClick={() => setManualOpen(false)}>
+                                        Done
                                     </Button>
                                 </DialogFooter>
                             </DialogContent>
@@ -240,7 +397,7 @@ export default function LecturerSession() {
                     )}
                 </div>
 
-                {/* Bottom Half: Stats */}
+                {/* Bottom Half: Stats with Absentee Tracking */}
                 <div className="flex-none md:flex-1 min-h-[400px] md:min-h-0 border-t">
                     <StatsDashboard sessionId={sessionId} />
                 </div>
@@ -258,23 +415,53 @@ export default function LecturerSession() {
 
                 <div className="space-y-4">
                     <div className="space-y-3">
-                        <Input
-                            placeholder={terms.courseCodePlaceholder}
-                            value={courseCode}
-                            onChange={(e) => setCourseCode(e.target.value)}
-                            className="bg-[#191C22] border-[#24272E] text-[#F2F3EF] placeholder:text-[#4B505A] rounded-xl h-12 text-sm focus:border-[#5B6EF5] font-display"
-                        />
-                        <Input
-                            placeholder={terms.venuePlaceholder}
-                            value={venue}
-                            onChange={(e) => setVenue(e.target.value)}
-                            className="bg-[#191C22] border-[#24272E] text-[#F2F3EF] placeholder:text-[#4B505A] rounded-xl h-12 text-sm focus:border-[#5B6EF5] font-display"
-                        />
+                        {/* Dynamic Assigned Units Dropdown */}
+                        <div>
+                            <label className="block text-xs font-mono text-[#8C9096] mb-1.5">ASSIGNED UNIT / SUBJECT</label>
+                            {loadingUnits ? (
+                                <div className="text-xs text-zinc-500 py-2">Loading assigned units...</div>
+                            ) : assignedUnits.length > 0 ? (
+                                <select
+                                    value={selectedUnitId || ''}
+                                    onChange={(e) => {
+                                        const uid = Number(e.target.value);
+                                        setSelectedUnitId(uid);
+                                        const found = assignedUnits.find(u => u.id === uid);
+                                        if (found) setCourseCode(found.code);
+                                    }}
+                                    className="w-full bg-[#191C22] border border-[#24272E] text-[#F2F3EF] rounded-xl h-12 px-3 text-sm focus:border-[#5B6EF5] font-display outline-none"
+                                >
+                                    {assignedUnits.map(u => (
+                                        <option key={u.id} value={u.id} className="bg-[#191C22] text-[#F2F3EF]">
+                                            {u.code} — {u.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            ) : (
+                                <Input
+                                    placeholder={terms.courseCodePlaceholder}
+                                    value={courseCode}
+                                    onChange={(e) => setCourseCode(e.target.value)}
+                                    className="bg-[#191C22] border-[#24272E] text-[#F2F3EF] placeholder:text-[#4B505A] rounded-xl h-12 text-sm focus:border-[#5B6EF5] font-display"
+                                />
+                            )}
+                        </div>
+
+                        {/* Location / Venue Manual Text Input */}
+                        <div>
+                            <label className="block text-xs font-mono text-[#8C9096] mb-1.5">LOCATION / ROOM (MANUAL ENTRY)</label>
+                            <Input
+                                placeholder={terms.venuePlaceholder || "e.g. Hall 4 / Lab 2"}
+                                value={venue}
+                                onChange={(e) => setVenue(e.target.value)}
+                                className="bg-[#191C22] border-[#24272E] text-[#F2F3EF] placeholder:text-[#4B505A] rounded-xl h-12 text-sm focus:border-[#5B6EF5] font-display"
+                            />
+                        </div>
                     </div>
                     
                     <button
                         onClick={startSession}
-                        disabled={loading}
+                        disabled={loading || !courseCode || !venue.trim()}
                         className="w-full h-12 bg-[#5B6EF5] hover:bg-[#5B6EF5]/90 text-white font-display font-semibold rounded-xl text-sm transition-all shadow-md active:scale-95 disabled:opacity-50"
                     >
                         {loading ? 'Activating Zone...' : terms.startSessionBtn}
@@ -288,3 +475,4 @@ export default function LecturerSession() {
         </div>
     );
 }
+

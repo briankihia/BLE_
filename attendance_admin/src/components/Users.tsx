@@ -231,6 +231,7 @@ export const Users: React.FC = () => {
                   <th>Username</th>
                   <th>Full Name</th>
                   <th>Email</th>
+                  <th>Academic Program & Cohort</th>
                   <th>Attendance Rate</th>
                   <th>Bound Device ID</th>
                   <th>Actions</th>
@@ -242,6 +243,25 @@ export const Users: React.FC = () => {
                     <td style={{ color: 'var(--amber)' }}>{s.username}</td>
                     <td>{s.first_name} {s.last_name}</td>
                     <td>{s.email}</td>
+                    <td>
+                      {s.course_code ? (
+                        <div>
+                          <span style={{ fontWeight: 600, color: 'var(--ink)' }}>{s.course_code}</span>
+                          <span style={{ fontSize: '11px', color: 'var(--ink-dim)', marginLeft: '6px' }}>
+                            (Y{s.year_of_study || 1}S{s.semester || 1})
+                          </span>
+                          {s.cohort_name && (
+                            <div style={{ fontSize: '10px', color: 'var(--amber)' }}>
+                              🏷️ {s.cohort_name}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '11px', color: 'var(--ink-faint)', fontStyle: 'italic' }}>
+                          Unassigned
+                        </span>
+                      )}
+                    </td>
                     <td>
                       <span className={`badge ${s.attendance_rate >= 75 ? 'verified' : 'rejected'}`}>
                         {s.attendance_rate}%

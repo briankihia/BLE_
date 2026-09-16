@@ -3,8 +3,15 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from api.models import User, LectureSession, AttendanceRecord, BiometricChallenge, BLEHandshake, Tenant, CampusProfile, EnterpriseProfile
-from api.serializers import LectureSessionSerializer, LectureSessionDetailSerializer, AttendanceRecordSerializer, RegisterSerializer, StudentAttendanceRecordSerializer
+from api.models import (
+    User, LectureSession, AttendanceRecord, BiometricChallenge, BLEHandshake, Tenant,
+    CampusProfile, EnterpriseProfile, Course, Unit, CurriculumUnit, LecturerUnitAssignment
+)
+from api.serializers import (
+    LectureSessionSerializer, LectureSessionDetailSerializer, AttendanceRecordSerializer,
+    RegisterSerializer, StudentAttendanceRecordSerializer, CourseSerializer, UnitSerializer,
+    CurriculumUnitSerializer, LecturerUnitAssignmentSerializer
+)
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 import math
@@ -172,6 +179,52 @@ def haversine(lat1, lon1, lat2, lon2):
 
     return R * c
 
+def get_enrolled_students_for_session(session):
+    """
+    Returns a distinct list of User instances enrolled in the course/cohort for this session's unit.
+    """
+    enrolled_users = []
+    seen_ids = set()
+
+    def add_user(user):
+        if user and user.id not in seen_ids and user.role == 'STUDENT':
+            seen_ids.add(user.id)
+            enrolled_users.append(user)
+
+    if session.unit:
+        mappings = CurriculumUnit.objects.filter(unit=session.unit)
+        for m in mappings:
+            profiles = CampusProfile.objects.filter(
+                course=m.course,
+                year_of_study=m.year_of_study,
+                semester=m.semester
+            ).select_related('user')
+            for p in profiles:
+                add_user(p.user)
+    else:
+        # Fallback 1: match session.course_code to Unit code
+        unit = Unit.objects.filter(code__iexact=session.course_code, tenant=session.tenant).first()
+        if unit:
+            mappings = CurriculumUnit.objects.filter(unit=unit)
+            for m in mappings:
+                profiles = CampusProfile.objects.filter(
+                    course=m.course,
+                    year_of_study=m.year_of_study,
+                    semester=m.semester
+                ).select_related('user')
+                for p in profiles:
+                    add_user(p.user)
+        else:
+            # Fallback 2: match CampusProfile course code or major
+            profiles = CampusProfile.objects.filter(
+                user__tenant=session.tenant
+            ).select_related('user', 'course')
+            for p in profiles:
+                if (p.course and p.course.code.lower() == session.course_code.lower()) or (p.major and p.major.lower() == session.course_code.lower()):
+                    add_user(p.user)
+
+    return enrolled_users
+
 class StartSessionView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -179,13 +232,30 @@ class StartSessionView(APIView):
         if request.user.role != 'LECTURER':
             return Response({"error": "Only lecturers can start sessions"}, status=status.HTTP_403_FORBIDDEN)
         
-        # Ensure lat/long are floats if present
         data = request.data.copy()
+        unit_id = data.get('unit_id')
+        unit = None
+        if unit_id:
+            unit = Unit.objects.filter(id=unit_id, tenant=request.user.tenant).first()
+            if unit:
+                data['unit'] = unit.id
+                data['course_code'] = unit.code
+                data['course_name'] = unit.name
+        elif data.get('course_code'):
+            # Match by code if unit_id was not explicitly passed
+            unit = Unit.objects.filter(code__iexact=data.get('course_code').strip(), tenant=request.user.tenant).first()
+            if unit:
+                data['unit'] = unit.id
+                if not data.get('course_name') or data.get('course_name') == "Unknown Course":
+                    data['course_name'] = unit.name
         
         serializer = LectureSessionSerializer(data=data)
         if serializer.is_valid():
-            serializer.save(lecturer=request.user, tenant=request.user.tenant, is_active=True)
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
+            session = serializer.save(lecturer=request.user, tenant=request.user.tenant, is_active=True)
+            if unit and not session.unit:
+                session.unit = unit
+                session.save()
+            return Response(LectureSessionSerializer(session).data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 class EndSessionView(APIView):
@@ -229,9 +299,6 @@ class EndSessionView(APIView):
         
         # Trigger background report
         from api.services import generate_summary_report
-        # In a real async setup, we'd use celery: generate_summary_report.delay(session.id)
-        # Here we just call it synchronously or assume it's fired off.
-        # For the purpose of this task (Logic Requirements), we just "Trigger" it.
         generate_summary_report(session.id)
         
         return Response({"message": "Session ended and report generated."}, status=status.HTTP_200_OK)
@@ -240,25 +307,59 @@ class SessionStatsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, pk):
-        # Allow Lecturer to see stats.
         session = get_object_or_404(LectureSession, id=pk)
-        if request.user.role == 'LECTURER' and session.lecturer != request.user:
+        if request.user.role == 'LECTURER' and session.lecturer != request.user and not request.user.is_staff:
              return Response({"error": "Not your session"}, status=status.HTTP_403_FORBIDDEN)
 
-        records = AttendanceRecord.objects.filter(session=session)
+        records = AttendanceRecord.objects.filter(session=session).select_related('student')
         
-        # 'Lecturer Scanned' but 'Awaiting Biometrics'
         scanned_pending = records.filter(lecturer_scanned=True, biometric_verified=False)
-        # 'Fully Verified'
         fully_verified = records.filter(biometric_verified=True)
         
+        present_student_ids = set(records.values_list('student_id', flat=True))
+        enrolled_users = get_enrolled_students_for_session(session)
+        
+        absent_students = []
+        for u in enrolled_users:
+            if u.id not in present_student_ids:
+                student_id_code = u.username
+                if hasattr(u, 'campus_profile') and u.campus_profile.student_id:
+                    student_id_code = u.campus_profile.student_id
+                absent_students.append({
+                    "student_id": u.id,
+                    "student_id_code": student_id_code,
+                    "username": u.username,
+                    "first_name": u.first_name,
+                    "last_name": u.last_name,
+                    "status": "Absent"
+                })
+
+        total_enrolled = len(enrolled_users) if enrolled_users else (scanned_pending.count() + fully_verified.count())
+        
         data = {
+            "total_enrolled": total_enrolled,
             "scanned_pending": [
-                {"student_id": r.student.id, "username": r.student.username} for r in scanned_pending
+                {
+                    "student_id": r.student.id,
+                    "student_id_code": getattr(r.student.campus_profile, 'student_id', r.student.username) if hasattr(r.student, 'campus_profile') else r.student.username,
+                    "username": r.student.username,
+                    "first_name": r.student.first_name,
+                    "last_name": r.student.last_name,
+                    "status": "Pending Bio"
+                } for r in scanned_pending
             ],
             "fully_verified": [
-                {"student_id": r.student.id, "username": r.student.username} for r in fully_verified
-            ]
+                {
+                    "student_id": r.student.id,
+                    "student_id_code": getattr(r.student.campus_profile, 'student_id', r.student.username) if hasattr(r.student, 'campus_profile') else r.student.username,
+                    "username": r.student.username,
+                    "first_name": r.student.first_name,
+                    "last_name": r.student.last_name,
+                    "status": "Verified",
+                    "verified_at": r.timestamp.isoformat() if r.timestamp else None
+                } for r in fully_verified
+            ],
+            "absent": absent_students
         }
         return Response(data, status=status.HTTP_200_OK)
 
@@ -296,17 +397,25 @@ class ScanView(APIView):
             return Response({"error": "Only lecturers can perform scans"}, status=status.HTTP_403_FORBIDDEN)
 
         payload = request.data.get('payload') # The encrypted QR string
-        student_id = request.data.get('student_id') # Manual entry student ID
+        student_id = request.data.get('student_id') # Manual entry student ID / reg no
         session_id = request.data.get('session_id')
         
         # Optional: Lecturer's location for proximity check
-        lecturer_lat = float(request.data.get('lecturer_latitude', 0))
-        lecturer_lon = float(request.data.get('lecturer_longitude', 0))
+        raw_lat = request.data.get('lecturer_latitude')
+        raw_lon = request.data.get('lecturer_longitude')
+        try:
+            lecturer_lat = float(raw_lat) if raw_lat is not None and str(raw_lat).strip() != '' else None
+            lecturer_lon = float(raw_lon) if raw_lon is not None and str(raw_lon).strip() != '' else None
+        except (ValueError, TypeError):
+            lecturer_lat = None
+            lecturer_lon = None
 
         if not payload and not student_id:
              return Response({"error": "Missing parameters (either payload or student_id required)"}, status=status.HTTP_400_BAD_REQUEST)
         if not session_id:
              return Response({"error": "Missing session_id"}, status=status.HTTP_400_BAD_REQUEST)
+
+        session = get_object_or_404(LectureSession, id=session_id)
 
         # 1. Retrieve Student
         if payload:
@@ -335,28 +444,36 @@ class ScanView(APIView):
 
             student_id_val = data.get('student_id')
             student = get_object_or_404(User, id=student_id_val)
+
+            # Location proximity check for QR payload scans
+            if session.latitude is not None and session.longitude is not None and lecturer_lat is not None and lecturer_lon is not None:
+                dist = haversine(float(session.latitude), float(session.longitude), lecturer_lat, lecturer_lon)
+                if dist > 50:
+                    return Response({"error": "You are too far from the session location to scan"}, status=status.HTTP_403_FORBIDDEN)
         else:
-            # Manual student lookup by username/reg-number (case-insensitive) or primary key ID
+            # Manual student lookup by username, campus profile registration number, or numeric primary key
             from django.db.models import Q
-            query = Q(username__iexact=student_id)
-            if str(student_id).isdigit():
-                query |= Q(id=int(student_id))
-            student = User.objects.filter(query).first()
+            student_id_str = str(student_id).strip()
+            query = Q(username__iexact=student_id_str) | Q(campus_profile__student_id__iexact=student_id_str)
+            if student_id_str.isdigit():
+                query |= Q(id=int(student_id_str))
+
+            if session.tenant:
+                student = User.objects.filter(query, tenant=session.tenant).first() or User.objects.filter(query).first()
+            else:
+                student = User.objects.filter(query).first()
+
             if not student:
                  return Response({"error": f"Student with ID/Reg No '{student_id}' not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        # 3. Check Location (Lecturer vs Session)
-        session = get_object_or_404(LectureSession, id=session_id)
-        
-        dist = 0
-        if session.latitude is not None and session.longitude is not None:
-             dist = haversine(float(session.latitude), float(session.longitude), lecturer_lat, lecturer_lon)
-             if dist > 50:
-                  return Response({"error": "You are too far from the session location to scan"}, status=status.HTTP_403_FORBIDDEN)
-        
-        # 4. Success - Trigger Biometric Unlock
+        # 4. Success - Update Record
         record, created = AttendanceRecord.objects.get_or_create(student=student, session=session)
         record.lecturer_scanned = True
+        
+        is_manual = not bool(payload) or bool(request.data.get('manual', False))
+        if is_manual:
+            record.biometric_verified = True
+            record.verification_method = 'NONE'
         record.save()
 
         channel_layer = get_channel_layer()
@@ -365,16 +482,32 @@ class ScanView(APIView):
             {
                 "type": "biometric_unlock",
                 "session_id": session.id,
-                "message": "Verify identity now"
+                "message": "Verified by lecturer" if is_manual else "Verify identity now"
             }
         )
 
+        if is_manual:
+            async_to_sync(channel_layer.group_send)(
+                f"dashboard_{session.id}",
+                {
+                    "type": "attendance_update",
+                    "student_id": student.id,
+                    "student_name": student.get_full_name() or student.username,
+                    "status": "VERIFIED",
+                    "is_present": True
+                }
+            )
+
+        reg_number = student.username
+        if hasattr(student, 'campus_profile') and student.campus_profile and student.campus_profile.student_id:
+            reg_number = student.campus_profile.student_id
+
         return Response({
             "status": "SUCCESS",
-            "message": "Scan successful, trigger sent.", 
+            "message": "Scan successful, student marked present." if is_manual else "Scan successful, trigger sent.", 
             "student": {
                 "name": student.get_full_name() or student.username,
-                "registration_number": student.username
+                "registration_number": reg_number
             }
         })
 
@@ -1125,11 +1258,29 @@ class ExportSessionPDFView(APIView):
             else:
                 return Response({"error": "Authentication credentials were not provided."}, status=status.HTTP_401_UNAUTHORIZED)
 
-        if user.role != 'LECTURER':
+        if user.role != 'LECTURER' and not user.is_staff:
             return Response({"error": "Only lecturers can export attendance reports"}, status=status.HTTP_403_FORBIDDEN)
 
-        session = get_object_or_404(LectureSession, id=session_id, lecturer=user)
-        records = AttendanceRecord.objects.filter(session=session).order_by('student__username')
+        session = get_object_or_404(LectureSession, id=session_id)
+        if user.role == 'LECTURER' and session.lecturer != user and not user.is_staff:
+            return Response({"error": "Not your session"}, status=status.HTTP_403_FORBIDDEN)
+
+        records = AttendanceRecord.objects.filter(session=session).select_related('student')
+        records_by_student_id = {r.student_id: r for r in records}
+
+        # Retrieve enrolled roster
+        enrolled_users = get_enrolled_students_for_session(session)
+        all_students_map = {u.id: u for u in enrolled_users}
+        for r in records:
+            if r.student_id not in all_students_map:
+                all_students_map[r.student_id] = r.student
+
+        all_students = list(all_students_map.values())
+        if not all_students:
+            all_students = [r.student for r in records]
+
+        # Sort students alphabetically
+        all_students.sort(key=lambda s: (s.last_name or '', s.first_name or '', s.username))
 
         # Create byte buffer for PDF
         buffer = io.BytesIO()
@@ -1148,8 +1299,8 @@ class ExportSessionPDFView(APIView):
         title_style = ParagraphStyle(
             'TitleStyle',
             parent=styles['Heading1'],
-            fontSize=22,
-            leading=26,
+            fontSize=20,
+            leading=24,
             textColor=colors.HexColor('#312e81'), # Indigo-900
             spaceAfter=6
         )
@@ -1186,28 +1337,41 @@ class ExportSessionPDFView(APIView):
             fontName='Helvetica-Bold'
         )
 
+        status_absent_style = ParagraphStyle(
+            'StatusAbsentStyle',
+            parent=cell_style,
+            textColor=colors.HexColor('#dc2626'), # Red-600
+            fontName='Helvetica-Bold'
+        )
+
         status_left_early_style = ParagraphStyle(
             'StatusLeftEarlyStyle',
             parent=cell_style,
-            textColor=colors.HexColor('#dc2626'), # Red-600
+            textColor=colors.HexColor('#d97706'), # Amber-600
             fontName='Helvetica-Bold'
         )
 
         elements = []
 
         # Title & Meta Info
-        elements.append(Paragraph(f"Attendance Session Report: {session.course_code}", title_style))
-        elements.append(Paragraph(f"<b>Course Name:</b> {session.course_name or 'N/A'} &nbsp;|&nbsp; <b>Venue:</b> {session.venue or 'N/A'}", subtitle_style))
+        unit_display = f"{session.course_code} - {session.course_name}" if session.course_name and session.course_name != "Unknown Course" else session.course_code
+        elements.append(Paragraph(f"Official Class Attendance Sheet: {unit_display}", title_style))
+        elements.append(Paragraph(f"<b>Venue:</b> {session.venue or 'N/A'} &nbsp;|&nbsp; <b>Lecturer:</b> {session.lecturer.get_full_name() or session.lecturer.username}", subtitle_style))
         start_time_local = localtime(session.start_time).strftime('%Y-%m-%d %I:%M %p') if session.start_time else 'N/A'
         end_time_local = localtime(session.end_time).strftime('%Y-%m-%d %I:%M %p') if session.end_time else 'Active Session'
-        elements.append(Paragraph(f"<b>Started At:</b> {start_time_local} &nbsp;|&nbsp; <b>Ended At:</b> {end_time_local}", subtitle_style))
+        
+        present_count = sum(1 for s in all_students if s.id in records_by_student_id and records_by_student_id[s.id].biometric_verified)
+        absent_count = len(all_students) - present_count
+        attendance_rate = int((present_count / len(all_students) * 100)) if len(all_students) > 0 else 0
+
+        elements.append(Paragraph(f"<b>Started:</b> {start_time_local} &nbsp;|&nbsp; <b>Ended:</b> {end_time_local} &nbsp;|&nbsp; <b>Present:</b> {present_count}/{len(all_students)} ({attendance_rate}%) &nbsp;|&nbsp; <b>Absent:</b> {absent_count}", subtitle_style))
         elements.append(Spacer(1, 15))
 
         # Table data setup
         table_data = [
             [
                 Paragraph("Student Name", header_cell_style),
-                Paragraph("Student ID", header_cell_style),
+                Paragraph("Student ID / Reg", header_cell_style),
                 Paragraph("Time In", header_cell_style),
                 Paragraph("Time Out", header_cell_style),
                 Paragraph("Status", header_cell_style),
@@ -1215,49 +1379,56 @@ class ExportSessionPDFView(APIView):
             ]
         ]
 
-        # Define col widths: available width is 540
-        col_widths = [130, 95, 75, 75, 75, 90]
+        # Available width: ~540
+        col_widths = [135, 95, 75, 75, 70, 90]
 
-        for record in records:
-            name = record.student.get_full_name() or record.student.username
-            username = record.student.username
-            time_in = localtime(record.timestamp).strftime('%I:%M %p') if record.timestamp else "N/A"
-            
-            time_out = "Ongoing"
-            if record.last_seen_at:
-                if record.status in ['Left Early', 'Completed']:
-                    time_out = localtime(record.last_seen_at).strftime('%I:%M %p')
-                else:
-                    time_out = localtime(record.last_seen_at).strftime('%I:%M %p') + " (Active)"
-            
-            status_text = record.status
-            if status_text == 'Present' and not record.biometric_verified:
-                status_text = 'Pending Bio'
+        for student in all_students:
+            name = student.get_full_name() or student.username
+            reg_id = student.username
+            if hasattr(student, 'campus_profile') and student.campus_profile.student_id:
+                reg_id = student.campus_profile.student_id
 
-            # Status visual styling
-            if record.status == 'Left Early':
-                status_p = Paragraph(status_text, status_left_early_style)
-            elif record.biometric_verified:
-                status_p = Paragraph(status_text, status_present_style)
-            else:
-                status_p = Paragraph(status_text, cell_style)
-
-            # Signature cell
-            sig_element = Paragraph("No signature", cell_style)
-            if record.signature_image:
-                try:
-                    import os
-                    path = record.signature_image.path
-                    if os.path.exists(path):
-                        sig_element = Image(path, width=80, height=28)
+            record = records_by_student_id.get(student.id)
+            if record:
+                time_in = localtime(record.timestamp).strftime('%I:%M %p') if record.timestamp else "N/A"
+                time_out = "Ongoing"
+                if record.last_seen_at:
+                    if record.status in ['Left Early', 'Completed']:
+                        time_out = localtime(record.last_seen_at).strftime('%I:%M %p')
                     else:
-                        sig_element = Paragraph("[Missing file]", cell_style)
-                except Exception as e:
-                    sig_element = Paragraph("[Error loading]", cell_style)
+                        time_out = localtime(record.last_seen_at).strftime('%I:%M %p')
+                elif record.biometric_verified:
+                    time_out = "Completed" if not session.is_active else "Active"
+
+                if record.status == 'Left Early':
+                    status_p = Paragraph('Left Early', status_left_early_style)
+                elif record.biometric_verified:
+                    status_p = Paragraph('Present', status_present_style)
+                elif record.lecturer_scanned:
+                    status_p = Paragraph('Pending Bio', cell_style)
+                else:
+                    status_p = Paragraph('Absent', status_absent_style)
+
+                sig_element = Paragraph("No signature", cell_style)
+                if record.signature_image:
+                    try:
+                        import os
+                        path = record.signature_image.path
+                        if os.path.exists(path):
+                            sig_element = Image(path, width=80, height=28)
+                        else:
+                            sig_element = Paragraph("[Signed]", cell_style)
+                    except Exception:
+                        sig_element = Paragraph("[Signed]", cell_style)
+            else:
+                time_in = "-"
+                time_out = "-"
+                status_p = Paragraph("Absent", status_absent_style)
+                sig_element = Paragraph("-", cell_style)
 
             table_data.append([
                 Paragraph(name, cell_style),
-                Paragraph(username, cell_style),
+                Paragraph(reg_id, cell_style),
                 Paragraph(time_in, cell_style),
                 Paragraph(time_out, cell_style),
                 status_p,
@@ -1586,6 +1757,13 @@ class AdminDashboardUsersView(APIView):
             verified = records.filter(biometric_verified=True).count()
             attendance_rate = int(verified / total * 100) if total > 0 else 85
             
+            profile = getattr(s, 'campus_profile', None)
+            course_name = profile.course.name if profile and profile.course else ""
+            course_code = profile.course.code if profile and profile.course else ""
+            year_of_study = profile.year_of_study if profile else None
+            semester = profile.semester if profile else None
+            cohort_name = profile.cohort_name if profile else ""
+            
             student_data.append({
                 "id": s.id,
                 "username": s.username,
@@ -1593,7 +1771,12 @@ class AdminDashboardUsersView(APIView):
                 "first_name": s.first_name,
                 "last_name": s.last_name,
                 "primary_device_id": s.primary_device_id or "Not Bound",
-                "attendance_rate": attendance_rate
+                "attendance_rate": attendance_rate,
+                "course_name": course_name,
+                "course_code": course_code,
+                "year_of_study": year_of_study,
+                "semester": semester,
+                "cohort_name": cohort_name
             })
             
         lecturer_data = []
@@ -1789,5 +1972,386 @@ class AdminDashboardTenantsView(APIView):
             "is_active": tenant.is_active,
             "created_at": tenant.created_at.strftime('%Y-%m-%d') if tenant.created_at else timezone.now().strftime('%Y-%m-%d')
         }, status=status.HTTP_201_CREATED)
+
+
+class LecturerAssignedUnitsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role != 'LECTURER' and not request.user.is_staff:
+            return Response({"error": "Only lecturers can view assigned units"}, status=status.HTTP_403_FORBIDDEN)
+
+        assignments = LecturerUnitAssignment.objects.filter(lecturer=request.user).select_related('unit')
+        assigned_units = [a.unit for a in assignments]
+        
+        # Fallback to tenant units if no specific assignments yet
+        if not assigned_units and request.user.tenant:
+            assigned_units = list(Unit.objects.filter(tenant=request.user.tenant).order_by('code'))
+
+        serializer = UnitSerializer(assigned_units, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class SessionRosterView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, session_id):
+        session = get_object_or_404(LectureSession, id=session_id)
+        if request.user.role == 'LECTURER' and session.lecturer != request.user and not request.user.is_staff:
+            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+        enrolled_users = get_enrolled_students_for_session(session)
+        records_map = {r.student_id: r for r in AttendanceRecord.objects.filter(session=session)}
+
+        roster = []
+        for u in enrolled_users:
+            student_id_code = u.username
+            if hasattr(u, 'campus_profile') and u.campus_profile.student_id:
+                student_id_code = u.campus_profile.student_id
+            
+            rec = records_map.get(u.id)
+            if rec:
+                if rec.biometric_verified:
+                    status_text = 'Verified'
+                elif rec.lecturer_scanned:
+                    status_text = 'Pending Bio'
+                else:
+                    status_text = rec.status
+            else:
+                status_text = 'Absent'
+
+            roster.append({
+                "id": u.id,
+                "student_id": student_id_code,
+                "username": u.username,
+                "first_name": u.first_name,
+                "last_name": u.last_name,
+                "full_name": u.get_full_name() or u.username,
+                "status": status_text,
+                "is_present": bool(rec and rec.biometric_verified)
+            })
+
+        # Fallback if no curriculum enrollment is configured yet
+        if not roster and session.tenant:
+            tenant_students = User.objects.filter(tenant=session.tenant, role='STUDENT').order_by('username')
+            for u in tenant_students:
+                student_id_code = u.username
+                if hasattr(u, 'campus_profile') and u.campus_profile.student_id:
+                    student_id_code = u.campus_profile.student_id
+                rec = records_map.get(u.id)
+                status_text = 'Verified' if (rec and rec.biometric_verified) else ('Pending Bio' if (rec and rec.lecturer_scanned) else 'Absent')
+                roster.append({
+                    "id": u.id,
+                    "student_id": student_id_code,
+                    "username": u.username,
+                    "first_name": u.first_name,
+                    "last_name": u.last_name,
+                    "full_name": u.get_full_name() or u.username,
+                    "status": status_text,
+                    "is_present": bool(rec and rec.biometric_verified)
+                })
+
+        return Response(roster, status=status.HTTP_200_OK)
+
+
+class AdminDashboardCoursesView(APIView):
+    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
+
+    def get(self, request):
+        tenant = get_tenant_context(request)
+        if request.user.is_superuser and request.user.tenant is None:
+            courses = Course.objects.all().order_by('code')
+        else:
+            courses = Course.objects.filter(tenant=tenant).order_by('code')
+        serializer = CourseSerializer(courses, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        tenant = get_tenant_context(request)
+        code = request.data.get('code', '').strip().upper()
+        name = request.data.get('name', '').strip()
+        duration_years = int(request.data.get('duration_years', 4))
+
+        if not code or not name:
+            return Response({"error": "Course code and name are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if Course.objects.filter(tenant=tenant, code=code).exists():
+            return Response({"error": f"Course code '{code}' already exists."}, status=status.HTTP_400_BAD_REQUEST)
+
+        course = Course.objects.create(
+            tenant=tenant,
+            code=code,
+            name=name,
+            duration_years=duration_years
+        )
+        return Response(CourseSerializer(course).data, status=status.HTTP_201_CREATED)
+
+
+class AdminDashboardCourseDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
+
+    def put(self, request, pk):
+        tenant = get_tenant_context(request)
+        course = get_object_or_404(Course, id=pk)
+        if not request.user.is_superuser and course.tenant != tenant:
+            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+        course.code = request.data.get('code', course.code).strip().upper()
+        course.name = request.data.get('name', course.name).strip()
+        course.duration_years = int(request.data.get('duration_years', course.duration_years))
+        course.save()
+        return Response(CourseSerializer(course).data)
+
+    def delete(self, request, pk):
+        tenant = get_tenant_context(request)
+        course = get_object_or_404(Course, id=pk)
+        if not request.user.is_superuser and course.tenant != tenant:
+            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+        course.delete()
+        return Response({"message": "Course deleted successfully."})
+
+
+class AdminDashboardUnitsView(APIView):
+    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
+
+    def get(self, request):
+        tenant = get_tenant_context(request)
+        if request.user.is_superuser and request.user.tenant is None:
+            units = Unit.objects.all().order_by('code')
+        else:
+            units = Unit.objects.filter(tenant=tenant).order_by('code')
+        serializer = UnitSerializer(units, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        tenant = get_tenant_context(request)
+        code = request.data.get('code', '').strip().upper()
+        name = request.data.get('name', '').strip()
+        description = request.data.get('description', '').strip()
+
+        if not code or not name:
+            return Response({"error": "Unit code and name are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if Unit.objects.filter(tenant=tenant, code=code).exists():
+            return Response({"error": f"Unit code '{code}' already exists."}, status=status.HTTP_400_BAD_REQUEST)
+
+        unit = Unit.objects.create(
+            tenant=tenant,
+            code=code,
+            name=name,
+            description=description
+        )
+        return Response(UnitSerializer(unit).data, status=status.HTTP_201_CREATED)
+
+
+class AdminDashboardUnitDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
+
+    def put(self, request, pk):
+        tenant = get_tenant_context(request)
+        unit = get_object_or_404(Unit, id=pk)
+        if not request.user.is_superuser and unit.tenant != tenant:
+            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+        unit.code = request.data.get('code', unit.code).strip().upper()
+        unit.name = request.data.get('name', unit.name).strip()
+        unit.description = request.data.get('description', unit.description).strip()
+        unit.save()
+        return Response(UnitSerializer(unit).data)
+
+    def delete(self, request, pk):
+        tenant = get_tenant_context(request)
+        unit = get_object_or_404(Unit, id=pk)
+        if not request.user.is_superuser and unit.tenant != tenant:
+            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+        unit.delete()
+        return Response({"message": "Unit deleted successfully."})
+
+
+class AdminDashboardCurriculumView(APIView):
+    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
+
+    def get(self, request):
+        tenant = get_tenant_context(request)
+        course_id = request.query_params.get('course_id')
+
+        query = CurriculumUnit.objects.all()
+        if not (request.user.is_superuser and request.user.tenant is None):
+            query = query.filter(course__tenant=tenant)
+
+        if course_id:
+            query = query.filter(course_id=course_id)
+
+        mappings = query.select_related('course', 'unit').order_by('year_of_study', 'semester', 'unit__code')
+        serializer = CurriculumUnitSerializer(mappings, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        tenant = get_tenant_context(request)
+        course_id = request.data.get('course_id')
+        unit_id = request.data.get('unit_id')
+        year_of_study = int(request.data.get('year_of_study', 1))
+        semester = int(request.data.get('semester', 1))
+
+        course = get_object_or_404(Course, id=course_id)
+        unit = get_object_or_404(Unit, id=unit_id)
+
+        if not request.user.is_superuser and (course.tenant != tenant or unit.tenant != tenant):
+            return Response({"error": "Cross-tenant curriculum mapping forbidden."}, status=status.HTTP_403_FORBIDDEN)
+
+        mapping, created = CurriculumUnit.objects.get_or_create(
+            course=course,
+            unit=unit,
+            year_of_study=year_of_study,
+            semester=semester
+        )
+        return Response(CurriculumUnitSerializer(mapping).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    def delete(self, request):
+        mapping_id = request.query_params.get('id') or request.data.get('id')
+        if mapping_id:
+            mapping = get_object_or_404(CurriculumUnit, id=mapping_id)
+            mapping.delete()
+            return Response({"message": "Curriculum mapping removed."})
+
+        course_id = request.data.get('course_id')
+        unit_id = request.data.get('unit_id')
+        year_of_study = request.data.get('year_of_study')
+        semester = request.data.get('semester')
+
+        if course_id and unit_id and year_of_study and semester:
+            CurriculumUnit.objects.filter(
+                course_id=course_id,
+                unit_id=unit_id,
+                year_of_study=year_of_study,
+                semester=semester
+            ).delete()
+            return Response({"message": "Curriculum mapping removed."})
+
+        return Response({"error": "Missing mapping identifier."}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AdminDashboardAssignCohortView(APIView):
+    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
+
+    def post(self, request):
+        tenant = get_tenant_context(request)
+        course_id = request.data.get('course_id')
+        year_of_study = int(request.data.get('year_of_study', 1))
+        semester = int(request.data.get('semester', 1))
+        cohort_name = request.data.get('cohort_name', '').strip()
+        student_ids = request.data.get('student_ids', [])
+        assign_all = request.data.get('assign_all', False)
+
+        course = get_object_or_404(Course, id=course_id)
+        if not request.user.is_superuser and course.tenant != tenant:
+            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+        if assign_all:
+            students = User.objects.filter(tenant=tenant, role='STUDENT')
+        else:
+            if not student_ids:
+                return Response({"error": "No students selected."}, status=status.HTTP_400_BAD_REQUEST)
+            students = User.objects.filter(
+                tenant=tenant,
+                role='STUDENT',
+                id__in=[int(sid) for sid in student_ids if str(sid).isdigit()]
+            )
+
+        count = 0
+        for s in students:
+            profile, _ = CampusProfile.objects.get_or_create(user=s, defaults={'student_id': s.username})
+            profile.course = course
+            profile.major = course.name
+            profile.department = course.name
+            profile.year_of_study = year_of_study
+            profile.semester = semester
+            if cohort_name:
+                profile.cohort_name = cohort_name
+            profile.save()
+            count += 1
+
+        return Response({
+            "message": f"Successfully assigned {count} student(s) to {course.code} (Year {year_of_study}, Semester {semester}).",
+            "assigned_count": count
+        }, status=status.HTTP_200_OK)
+
+
+class AdminDashboardLecturerUnitsView(APIView):
+    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    throttle_classes = [AdminRateThrottle]
+
+    def get(self, request):
+        tenant = get_tenant_context(request)
+        lecturer_id = request.query_params.get('lecturer_id')
+
+        query = LecturerUnitAssignment.objects.all()
+        if not (request.user.is_superuser and request.user.tenant is None):
+            query = query.filter(tenant=tenant)
+
+        if lecturer_id:
+            query = query.filter(lecturer_id=lecturer_id)
+
+        assignments = query.select_related('lecturer', 'unit').order_by('lecturer__username', 'unit__code')
+        serializer = LecturerUnitAssignmentSerializer(assignments, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        tenant = get_tenant_context(request)
+        lecturer_id = request.data.get('lecturer_id')
+        unit_ids = request.data.get('unit_ids', [])
+
+        if not unit_ids and request.data.get('unit_id'):
+            unit_ids = [request.data.get('unit_id')]
+
+        if not lecturer_id or not unit_ids:
+            return Response({"error": "lecturer_id and unit_ids are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        lecturer = get_object_or_404(User, id=lecturer_id, role='LECTURER')
+        if not request.user.is_superuser and lecturer.tenant != tenant:
+            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+
+        created_count = 0
+        for uid in unit_ids:
+            unit = get_object_or_404(Unit, id=uid)
+            if not request.user.is_superuser and unit.tenant != tenant:
+                continue
+            _, created = LecturerUnitAssignment.objects.get_or_create(
+                tenant=tenant,
+                lecturer=lecturer,
+                unit=unit
+            )
+            if created:
+                created_count += 1
+
+        return Response({
+            "message": f"Successfully allocated {len(unit_ids)} unit(s) to lecturer {lecturer.username}."
+        }, status=status.HTTP_200_OK)
+
+    def delete(self, request):
+        tenant = get_tenant_context(request)
+        assignment_id = request.query_params.get('id') or request.data.get('id')
+        if assignment_id:
+            assignment = get_object_or_404(LecturerUnitAssignment, id=assignment_id)
+            if not request.user.is_superuser and assignment.tenant != tenant:
+                return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+            assignment.delete()
+            return Response({"message": "Lecturer unit assignment removed."})
+
+        lecturer_id = request.data.get('lecturer_id')
+        unit_id = request.data.get('unit_id')
+        if lecturer_id and unit_id:
+            LecturerUnitAssignment.objects.filter(tenant=tenant, lecturer_id=lecturer_id, unit_id=unit_id).delete()
+            return Response({"message": "Lecturer unit assignment removed."})
+
+        return Response({"error": "Missing assignment identifier."}, status=status.HTTP_400_BAD_REQUEST)
 
 

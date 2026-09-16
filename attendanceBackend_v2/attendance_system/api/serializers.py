@@ -1,10 +1,64 @@
 from rest_framework import serializers
-from .models import User, LectureSession, AttendanceRecord, CampusProfile, EnterpriseProfile
+from .models import User, LectureSession, AttendanceRecord, CampusProfile, EnterpriseProfile, Course, Unit, CurriculumUnit, LecturerUnitAssignment
+
+class CourseSerializer(serializers.ModelSerializer):
+    enrolled_count = serializers.SerializerMethodField()
+    units_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Course
+        fields = ['id', 'code', 'name', 'duration_years', 'created_at', 'enrolled_count', 'units_count']
+
+    def get_enrolled_count(self, obj):
+        return obj.enrolled_students.count()
+
+    def get_units_count(self, obj):
+        return obj.curriculum_units.values('unit').distinct().count()
+
+class UnitSerializer(serializers.ModelSerializer):
+    courses_count = serializers.SerializerMethodField()
+    lecturers_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Unit
+        fields = ['id', 'code', 'name', 'description', 'created_at', 'courses_count', 'lecturers_count']
+
+    def get_courses_count(self, obj):
+        return obj.curriculum_mappings.values('course').distinct().count()
+
+    def get_lecturers_count(self, obj):
+        return obj.assigned_lecturers.count()
+
+class CurriculumUnitSerializer(serializers.ModelSerializer):
+    unit_code = serializers.CharField(source='unit.code', read_only=True)
+    unit_name = serializers.CharField(source='unit.name', read_only=True)
+    course_code = serializers.CharField(source='course.code', read_only=True)
+    course_name = serializers.CharField(source='course.name', read_only=True)
+
+    class Meta:
+        model = CurriculumUnit
+        fields = ['id', 'course', 'course_code', 'course_name', 'unit', 'unit_code', 'unit_name', 'year_of_study', 'semester']
+
+class LecturerUnitAssignmentSerializer(serializers.ModelSerializer):
+    unit_code = serializers.CharField(source='unit.code', read_only=True)
+    unit_name = serializers.CharField(source='unit.name', read_only=True)
+    lecturer_name = serializers.SerializerMethodField()
+    lecturer_username = serializers.CharField(source='lecturer.username', read_only=True)
+
+    class Meta:
+        model = LecturerUnitAssignment
+        fields = ['id', 'lecturer', 'lecturer_username', 'lecturer_name', 'unit', 'unit_code', 'unit_name', 'created_at']
+
+    def get_lecturer_name(self, obj):
+        return obj.lecturer.get_full_name() or obj.lecturer.username
 
 class CampusProfileSerializer(serializers.ModelSerializer):
+    course_code = serializers.CharField(source='course.code', read_only=True)
+    course_name = serializers.CharField(source='course.name', read_only=True)
+
     class Meta:
         model = CampusProfile
-        fields = ['student_id', 'department', 'major', 'year_of_study']
+        fields = ['student_id', 'department', 'major', 'course', 'course_code', 'course_name', 'year_of_study', 'semester', 'cohort_name']
 
 class EnterpriseProfileSerializer(serializers.ModelSerializer):
     manager_username = serializers.CharField(source='manager.username', read_only=True)
@@ -54,29 +108,94 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 class LectureSessionSerializer(serializers.ModelSerializer):
     lecturer_username = serializers.CharField(source='lecturer.username', read_only=True)
+    unit_code = serializers.CharField(source='unit.code', read_only=True)
+    unit_name = serializers.CharField(source='unit.name', read_only=True)
 
     class Meta:
         model = LectureSession
-        fields = ['id', 'lecturer', 'lecturer_username', 'course_code', 'course_name', 'venue', 'is_active', 'start_time', 'end_time', 'latitude', 'longitude']
+        fields = ['id', 'lecturer', 'lecturer_username', 'unit', 'unit_code', 'unit_name', 'course_code', 'course_name', 'venue', 'is_active', 'start_time', 'end_time', 'latitude', 'longitude']
         read_only_fields = ['lecturer', 'start_time', 'end_time']
 
 class LectureSessionDetailSerializer(LectureSessionSerializer):
     attendance_records = serializers.SerializerMethodField()
+    absent_students = serializers.SerializerMethodField()
 
     class Meta(LectureSessionSerializer.Meta):
-        fields = LectureSessionSerializer.Meta.fields + ['attendance_records']
+        fields = LectureSessionSerializer.Meta.fields + ['attendance_records', 'absent_students']
 
     def get_attendance_records(self, obj):
         records = AttendanceRecord.objects.filter(session=obj)
         return AttendanceRecordSerializer(records, many=True).data
 
+    def get_absent_students(self, obj):
+        # Find enrolled students for this unit
+        enrolled_users = []
+        if obj.unit:
+            mappings = CurriculumUnit.objects.filter(unit=obj.unit)
+            for m in mappings:
+                profiles = CampusProfile.objects.filter(
+                    course=m.course,
+                    year_of_study=m.year_of_study,
+                    semester=m.semester
+                ).select_related('user')
+                for p in profiles:
+                    enrolled_users.append(p.user)
+        else:
+            # Fallback by matching course_code to Unit code or Course code
+            unit = Unit.objects.filter(code__iexact=obj.course_code, tenant=obj.tenant).first()
+            if unit:
+                mappings = CurriculumUnit.objects.filter(unit=unit)
+                for m in mappings:
+                    profiles = CampusProfile.objects.filter(
+                        course=m.course,
+                        year_of_study=m.year_of_study,
+                        semester=m.semester
+                    ).select_related('user')
+                    for p in profiles:
+                        enrolled_users.append(p.user)
+            else:
+                # If nothing mapped yet, fallback to students with matching major/course
+                profiles = CampusProfile.objects.filter(
+                    user__tenant=obj.tenant
+                ).select_related('user')
+                for p in profiles:
+                    if p.major == obj.course_code or (p.course and p.course.code == obj.course_code):
+                        enrolled_users.append(p.user)
+
+        present_user_ids = set(AttendanceRecord.objects.filter(session=obj).values_list('student_id', flat=True))
+        absent = []
+        for u in set(enrolled_users):
+            if u.id not in present_user_ids:
+                student_id = u.username
+                if hasattr(u, 'campus_profile'):
+                    student_id = u.campus_profile.student_id or u.username
+                absent.append({
+                    "id": u.id,
+                    "student_id": student_id,
+                    "username": u.username,
+                    "first_name": u.first_name,
+                    "last_name": u.last_name,
+                    "status": "Absent"
+                })
+        return absent
+
 class AttendanceRecordSerializer(serializers.ModelSerializer):
     student_username = serializers.CharField(source='student.username', read_only=True)
+    student_name = serializers.SerializerMethodField()
+    student_id_code = serializers.SerializerMethodField()
 
     class Meta:
         model = AttendanceRecord
-        fields = ['id', 'student', 'student_username', 'session', 'lecturer_scanned', 'biometric_verified', 'status', 'timestamp', 'last_seen_at', 'signature_image']
+        fields = ['id', 'student', 'student_username', 'student_name', 'student_id_code', 'session', 'lecturer_scanned', 'biometric_verified', 'status', 'timestamp', 'last_seen_at', 'signature_image']
         read_only_fields = ['student', 'timestamp']
+
+    def get_student_name(self, obj):
+        return obj.student.get_full_name() or obj.student.username
+
+    def get_student_id_code(self, obj):
+        if hasattr(obj.student, 'campus_profile') and obj.student.campus_profile.student_id:
+            return obj.student.campus_profile.student_id
+        return obj.student.username
 
 
 class StudentAttendanceRecordSerializer(serializers.ModelSerializer):
