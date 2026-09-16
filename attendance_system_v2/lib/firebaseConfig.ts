@@ -29,12 +29,18 @@ let memoryCachedUrl: string | null = null;
  * Reads from env variable, memory cache, localStorage, or default URL.
  */
 export function getCachedApiUrl(): string {
-  if (memoryCachedUrl) return memoryCachedUrl;
+  const isNative = typeof window !== 'undefined' && typeof (window as any).Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform && (window as any).Capacitor.isNativePlatform();
 
-  if (process.env.NEXT_PUBLIC_API_URL) {
+  if (!isNative && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    return process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
+  }
+
+  if (process.env.NEXT_PUBLIC_API_URL && !isNative) {
     memoryCachedUrl = process.env.NEXT_PUBLIC_API_URL;
     return process.env.NEXT_PUBLIC_API_URL;
   }
+
+  if (memoryCachedUrl) return memoryCachedUrl;
   
   if (typeof window !== 'undefined') {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -53,6 +59,12 @@ export function getCachedApiUrl(): string {
  * Updates local cache and returns the active URL.
  */
 export async function getRemoteApiUrl(): Promise<string> {
+  const isNative = typeof window !== 'undefined' && typeof (window as any).Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform && (window as any).Capacitor.isNativePlatform();
+
+  if (!isNative && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    return process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
+  }
+
   const fallbackUrl = getCachedApiUrl();
 
   if (typeof window === 'undefined' || !app) {

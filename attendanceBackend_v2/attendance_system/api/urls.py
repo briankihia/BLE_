@@ -44,6 +44,10 @@ urlpatterns = [
     path('attendance/submit-signature/', views.SubmitSignatureView.as_view(), name='submit_signature'),
     path('sessions/<int:session_id>/export-pdf/', views.ExportSessionPDFView.as_view(), name='export_session_pdf'),
 
+    # Lecturer Academic & Roster Routes
+    path('lecturer/assigned-units/', views.LecturerAssignedUnitsView.as_view(), name='lecturer_assigned_units'),
+    path('sessions/<int:session_id>/roster/', views.SessionRosterView.as_view(), name='session_roster'),
+
     # Admin Dashboard Routes
     path('admin/overview/', views.AdminDashboardOverviewView.as_view(), name='admin_overview'),
     path('admin/sessions/', views.AdminDashboardSessionsView.as_view(), name='admin_sessions'),
@@ -54,4 +58,13 @@ urlpatterns = [
     path('admin/users/', views.AdminDashboardUsersView.as_view(), name='admin_users'),
     path('admin/users/<str:username>/reset-device/', views.AdminDashboardResetDeviceView.as_view(), name='admin_reset_device'),
     path('admin/users/<str:username>/', views.AdminDashboardUserDetailView.as_view(), name='admin_user_detail'),
+
+    # Admin Academic Structure Routes
+    path('admin/courses/', views.AdminDashboardCoursesView.as_view(), name='admin_courses'),
+    path('admin/courses/<int:pk>/', views.AdminDashboardCourseDetailView.as_view(), name='admin_course_detail'),
+    path('admin/units/', views.AdminDashboardUnitsView.as_view(), name='admin_units'),
+    path('admin/units/<int:pk>/', views.AdminDashboardUnitDetailView.as_view(), name='admin_unit_detail'),
+    path('admin/curriculum/', views.AdminDashboardCurriculumView.as_view(), name='admin_curriculum'),
+    path('admin/students/assign-cohort/', views.AdminDashboardAssignCohortView.as_view(), name='admin_assign_cohort'),
+    path('admin/lecturer-units/', views.AdminDashboardLecturerUnitsView.as_view(), name='admin_lecturer_units'),
 ]

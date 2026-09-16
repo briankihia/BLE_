@@ -31,8 +31,18 @@ interface LectureSession {
   student_count?: number;
 }
 
+interface AbsentStudent {
+  id: number;
+  student_id: string;
+  username: string;
+  first_name?: string;
+  last_name?: string;
+  status: string;
+}
+
 interface LectureSessionDetail extends LectureSession {
   attendance_records: AttendanceRecord[];
+  absent_students?: AbsentStudent[];
 }
 
 interface StudentAttendanceHistory {
@@ -218,52 +228,83 @@ export default function HistoryView({
         {/* Attendance List */}
         <div>
           <h2 className="font-bold mb-4 flex items-center justify-between">
-            <span>Attendance Records</span>
-            <span className="text-xs bg-muted px-2 py-1 rounded-full text-muted-foreground">
-              Total: {selectedSession.attendance_records.length}
-            </span>
+            <span>Class Attendance Breakdown</span>
+            <div className="flex gap-2">
+              <span className="text-xs bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 px-2 py-0.5 rounded-full font-medium">
+                Present: {selectedSession.attendance_records.filter(r => r.biometric_verified).length}
+              </span>
+              {(selectedSession.absent_students?.length || 0) > 0 && (
+                <span className="text-xs bg-red-500/10 text-red-500 border border-red-500/20 px-2 py-0.5 rounded-full font-medium">
+                  Absent: {selectedSession.absent_students?.length}
+                </span>
+              )}
+            </div>
           </h2>
 
           <div className="space-y-2">
-            {selectedSession.attendance_records.length === 0 ? (
+            {selectedSession.attendance_records.length === 0 && (!selectedSession.absent_students || selectedSession.absent_students.length === 0) ? (
               <div className="text-center py-8 text-muted-foreground border border-dashed rounded-xl">
                 No records found for this session.
               </div>
             ) : (
-              selectedSession.attendance_records.map((record) => (
-                <div key={record.id} className="bg-card p-3 rounded-lg border border-border flex items-center justify-between animate-in fade-in duration-300">
-                  <div>
-                    <p className="font-medium">{record.student_username}</p>
-                    <p className="text-xs text-muted-foreground flex flex-col gap-0.5 mt-1 font-medium">
-                      <span className="flex items-center gap-1">Check-in: {new Date(record.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      <span className="flex items-center gap-1">Check-out: {record.last_seen_at ? new Date(record.last_seen_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ongoing'}</span>
-                    </p>
+              <>
+                {/* Present & Checked In Records */}
+                {selectedSession.attendance_records.map((record) => (
+                  <div key={`rec-${record.id}`} className="bg-card p-3 rounded-lg border border-border flex items-center justify-between animate-in fade-in duration-300">
+                    <div>
+                      <p className="font-medium">{record.student_username}</p>
+                      <p className="text-xs text-muted-foreground flex flex-col gap-0.5 mt-1 font-medium">
+                        <span className="flex items-center gap-1">Check-in: {new Date(record.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span className="flex items-center gap-1">Check-out: {record.last_seen_at ? new Date(record.last_seen_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ongoing'}</span>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {record.status === 'Completed' ? (
+                        <span className="flex items-center gap-1 text-xs font-bold text-emerald-500 bg-emerald-500/10 px-2.5 py-1.5 rounded-full border border-emerald-500/20">
+                          <CheckCircle2 size={12} />
+                          Completed
+                        </span>
+                      ) : record.status === 'Left Early' ? (
+                        <span className="flex items-center gap-1 text-xs font-bold text-red-500 bg-red-500/10 px-2.5 py-1.5 rounded-full border border-red-500/20">
+                          <XCircle size={12} />
+                          Left Early
+                        </span>
+                      ) : record.biometric_verified ? (
+                        <span className="flex items-center gap-1 text-xs font-bold text-emerald-500 bg-emerald-500/10 px-2.5 py-1.5 rounded-full border border-emerald-500/20">
+                          <CheckCircle2 size={12} />
+                          Verified
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 text-xs font-bold text-yellow-500 bg-yellow-500/10 px-2.5 py-1.5 rounded-full border border-yellow-500/20">
+                          <Clock size={12} />
+                          Pending Bio
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {record.status === 'Completed' ? (
-                      <span className="flex items-center gap-1 text-xs font-bold text-emerald-500 bg-emerald-500/10 px-2.5 py-1.5 rounded-full border border-emerald-500/20">
-                        <CheckCircle2 size={12} />
-                        Completed
-                      </span>
-                    ) : record.status === 'Left Early' ? (
-                      <span className="flex items-center gap-1 text-xs font-bold text-red-500 bg-red-500/10 px-2.5 py-1.5 rounded-full border border-red-500/20">
-                        <XCircle size={12} />
-                        Left Early
-                      </span>
-                    ) : record.biometric_verified ? (
-                      <span className="flex items-center gap-1 text-xs font-bold text-emerald-500 bg-emerald-500/10 px-2.5 py-1.5 rounded-full border border-emerald-500/20">
-                        <CheckCircle2 size={12} />
-                        Verified
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1 text-xs font-bold text-yellow-500 bg-yellow-500/10 px-2.5 py-1.5 rounded-full border border-yellow-500/20">
-                        <Clock size={12} />
-                        Pending Bio
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))
+                ))}
+
+                {/* Absent Students */}
+                {(selectedSession.absent_students || []).map((student) => {
+                  const displayName = student.first_name && student.last_name
+                    ? `${student.first_name} ${student.last_name}`
+                    : student.username;
+                  return (
+                    <div key={`abs-${student.id}`} className="bg-card/50 p-3 rounded-lg border border-border/50 flex items-center justify-between text-xs sm:text-sm">
+                      <div>
+                        <p className="font-medium text-muted-foreground">{displayName}</p>
+                        <p className="text-xs font-mono text-muted-foreground/70">{student.student_id || student.username}</p>
+                      </div>
+                      <div>
+                        <span className="flex items-center gap-1 text-xs font-bold text-red-500 bg-red-500/10 px-2.5 py-1.5 rounded-full border border-red-500/20">
+                          <XCircle size={12} />
+                          Absent
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
             )}
           </div>
         </div>

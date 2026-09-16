@@ -112,7 +112,9 @@ export const endpoints = {
   registerBiometricChallenge: '/api/biometric/register/challenge/',
   registerBiometricVerify: '/api/biometric/register/verify/',
 
-  // History
+  // History & Academic
+  lecturerAssignedUnits: '/api/lecturer/assigned-units/',
+  sessionRoster: (sessionId: number) => `/api/sessions/${sessionId}/roster/`,
   lecturerSessions: '/api/lecturer/sessions/',
   lecturerSessionDetails: (sessionId: number) => `/api/lecturer/sessions/${sessionId}/details/`,
   studentHistory: '/api/student/history/',

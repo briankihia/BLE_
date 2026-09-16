@@ -38,12 +38,79 @@ class User(AbstractUser):
     def __str__(self):
         return f"{self.username} ({self.get_role_display()})"
 
+class Course(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='courses')
+    code = models.CharField(max_length=50)
+    name = models.CharField(max_length=255)
+    duration_years = models.IntegerField(default=4)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('tenant', 'code')
+        indexes = [
+            models.Index(fields=['tenant', 'code']),
+        ]
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+class Unit(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='units')
+    code = models.CharField(max_length=50)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('tenant', 'code')
+        indexes = [
+            models.Index(fields=['tenant', 'code']),
+        ]
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+class CurriculumUnit(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='curriculum_units')
+    unit = models.ForeignKey(Unit, on_delete=models.CASCADE, related_name='curriculum_mappings')
+    year_of_study = models.IntegerField(default=1)
+    semester = models.IntegerField(default=1)
+
+    class Meta:
+        unique_together = ('course', 'unit', 'year_of_study', 'semester')
+        indexes = [
+            models.Index(fields=['course', 'year_of_study', 'semester']),
+            models.Index(fields=['unit']),
+        ]
+
+    def __str__(self):
+        return f"{self.course.code} (Y{self.year_of_study}S{self.semester}): {self.unit.code}"
+
+class LecturerUnitAssignment(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='lecturer_assignments')
+    lecturer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='assigned_units')
+    unit = models.ForeignKey(Unit, on_delete=models.CASCADE, related_name='assigned_lecturers')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('lecturer', 'unit')
+        indexes = [
+            models.Index(fields=['lecturer']),
+            models.Index(fields=['unit']),
+        ]
+
+    def __str__(self):
+        return f"{self.lecturer.username} -> {self.unit.code}"
+
 class CampusProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='campus_profile')
     student_id = models.CharField(max_length=50, unique=True)
     department = models.CharField(max_length=100, blank=True, null=True)
     major = models.CharField(max_length=100, blank=True, null=True)
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, blank=True, related_name='enrolled_students')
     year_of_study = models.IntegerField(default=1)
+    semester = models.IntegerField(default=1)
+    cohort_name = models.CharField(max_length=100, blank=True, null=True)
 
     def __str__(self):
         return f"Campus Profile for {self.user.username}"
@@ -62,6 +129,7 @@ class EnterpriseProfile(models.Model):
 class LectureSession(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='sessions')
     lecturer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sessions')
+    unit = models.ForeignKey(Unit, on_delete=models.SET_NULL, null=True, blank=True, related_name='sessions')
     course_code = models.CharField(max_length=20)
     course_name = models.CharField(max_length=100, default="Unknown Course") # Added default for migration
     venue = models.CharField(max_length=100, blank=True, null=True)
@@ -76,6 +144,7 @@ class LectureSession(models.Model):
             models.Index(fields=['lecturer', 'is_active']),
             models.Index(fields=['tenant', 'is_active']),
             models.Index(fields=['start_time']),
+            models.Index(fields=['unit']),
         ]
 
     def __str__(self):

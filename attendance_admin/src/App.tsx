@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { Overview } from './components/Overview';
 import { Sessions } from './components/Sessions';
 import { Users } from './components/Users';
+import { Academic } from './components/Academic';
 import { Security } from './components/Security';
 import { AskTheData } from './components/AskTheData';
 import { Login } from './components/Login';
 import { Tenants } from './components/Tenants';
 import { getTerminology } from './utils/terminology';
 
-type ViewType = 'overview' | 'sessions' | 'users' | 'security' | 'ask' | 'tenants';
+type ViewType = 'overview' | 'sessions' | 'users' | 'academic' | 'security' | 'ask' | 'tenants';
 
 export const App: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
@@ -28,6 +29,7 @@ export const App: React.FC = () => {
     overview: user?.tenant_type === 'ENTERPRISE' ? "Shift Console" : "Overview",
     sessions: terms.sessionPlural,
     users: user?.tenant_type === 'ENTERPRISE' ? "Personnel Registry" : "User Registry",
+    academic: "Academic Structure",
     security: "Security & Integrity",
     ask: "Ask the Data",
     tenants: "Manage Tenants"
@@ -37,6 +39,7 @@ export const App: React.FC = () => {
     overview: `${terms.subOverview} · 13 Jul 2026 · All departments`,
     sessions: `${terms.subOverview} · Today's schedule`,
     users: `${terms.subOverview} · ${terms.registrySubtitle}`,
+    academic: `${terms.subOverview} · Programs, Units, Semesters & Cohorts`,
     security: `${terms.subOverview} · Last 30 days`,
     ask: "Query the live dataset in natural language",
     tenants: "SaaS Control Center · Onboard and audit clients"
@@ -90,6 +93,8 @@ export const App: React.FC = () => {
         return <Sessions />;
       case 'users':
         return <Users />;
+      case 'academic':
+        return <Academic />;
       case 'security':
         return <Security />;
       case 'ask':
@@ -185,6 +190,16 @@ export const App: React.FC = () => {
               <path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" />
             </svg>
             User Registry
+          </div>
+          <div
+            className={`nav-item ${currentView === 'academic' ? 'active' : ''}`}
+            onClick={() => { setCurrentView('academic'); setIsSidebarOpen(false); }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+            Academic Structure
           </div>
           <div
             className={`nav-item ${currentView === 'security' ? 'active' : ''}`}
