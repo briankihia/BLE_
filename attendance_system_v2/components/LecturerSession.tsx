@@ -112,7 +112,7 @@ export default function LecturerSession() {
 
     const startSession = async () => {
         if (!courseCode) {
-            toast.error('Please select a ' + terms.course.toLowerCase() + ' / unit');
+            toast.error('Please select a ' + terms.sessionCode.toLowerCase() + ' / unit');
             return;
         }
         if (!venue.trim()) {
