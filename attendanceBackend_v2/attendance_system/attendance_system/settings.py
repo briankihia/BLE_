@@ -115,13 +115,16 @@ else:
             'default': {
                 'ENGINE': 'django.db.backends.sqlite3',
                 'NAME': BASE_DIR / 'db.sqlite3',
+                'OPTIONS': {
+                    'timeout': 20,
+                }
             }
         }
     else:
         DATABASES = {
             'default': dj_database_url.config(
                 default=db_url,
-                conn_max_age=600,
+                conn_max_age=0,
                 ssl_require=True
             )
         }

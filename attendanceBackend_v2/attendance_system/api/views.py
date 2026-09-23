@@ -3,6 +3,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.db import IntegrityError
 from api.models import (
     User, LectureSession, AttendanceRecord, BiometricChallenge, BLEHandshake, Tenant,
     CampusProfile, EnterpriseProfile, Course, Unit, CurriculumUnit, LecturerUnitAssignment
@@ -467,7 +468,11 @@ class ScanView(APIView):
                  return Response({"error": f"Student with ID/Reg No '{student_id}' not found"}, status=status.HTTP_404_NOT_FOUND)
 
         # 4. Success - Update Record
-        record, created = AttendanceRecord.objects.get_or_create(student=student, session=session)
+        try:
+            record, created = AttendanceRecord.objects.get_or_create(student=student, session=session)
+        except IntegrityError:
+            record = AttendanceRecord.objects.get(student=student, session=session)
+            created = False
         record.lecturer_scanned = True
         
         is_manual = not bool(payload) or bool(request.data.get('manual', False))
@@ -610,7 +615,11 @@ class VerifyHandshakeView(APIView):
             return Response({"error": "Lecture session is no longer active"}, status=status.HTTP_400_BAD_REQUEST)
 
         # Record attendance (mark as lecturer scanned, NOT biometric verified yet)
-        record, created = AttendanceRecord.objects.get_or_create(student=request.user, session=session)
+        try:
+            record, created = AttendanceRecord.objects.get_or_create(student=request.user, session=session)
+        except IntegrityError:
+            record = AttendanceRecord.objects.get(student=request.user, session=session)
+            created = False
         record.lecturer_scanned = True
         record.biometric_verified = False
         record.verification_method = 'NONE'

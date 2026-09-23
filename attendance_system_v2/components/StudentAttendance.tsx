@@ -27,6 +27,8 @@ export default function StudentAttendance() {
     });
     const [message, setMessage] = useState('');
     const isScanningRef = useRef(false);
+    const isLockedOnRef = useRef(false);
+    const isHandshakingRef = useRef(false);
     const scanListenerRef = useRef<any>(null);
 
     const logToServer = async (level: string, message: string) => {
@@ -43,31 +45,26 @@ export default function StudentAttendance() {
 
     const startNativeScan = async () => {
         try {
-            await logToServer('INFO', 'Student starting BLE scan...');
+            isLockedOnRef.current = false;
+            isHandshakingRef.current = false;
             localStorage.removeItem('student_verified_session_id'); // Clear active session on fresh scan
             
             // 1. Request Permissions (Crucial for Android/iOS)
-            await logToServer('INFO', 'Requesting BLE central scan permissions...');
             const permissions = await BluetoothLowEnergy.requestPermissions();
-            await logToServer('INFO', `BLE Scan permissions result: ${JSON.stringify(permissions)}`);
             if (permissions.bluetooth !== 'granted') {
                 setVerificationStatus('FAILED');
                 setMessage('Bluetooth permissions are required to scan.');
-                await logToServer('WARNING', 'Bluetooth permissions NOT granted.');
                 return;
             }
 
             // 2. Initialize the BLE module
-            await logToServer('INFO', 'Initializing BLE in central mode...');
             await BluetoothLowEnergy.initialize({ mode: 'central' });
             
             // 3. Check if Bluetooth is actually enabled
             const isEnabled = await BluetoothLowEnergy.isEnabled();
-            await logToServer('INFO', `BLE radio enabled status: ${isEnabled.enabled}`);
             if (!isEnabled.enabled) {
                 setVerificationStatus('FAILED');
                 setMessage('Please turn on your Bluetooth to continue.');
-                await logToServer('WARNING', 'Bluetooth is disabled on student device.');
                 return;
             }
 
@@ -77,44 +74,44 @@ export default function StudentAttendance() {
 
             // Remove existing listener if any
             if (scanListenerRef.current) {
-                await scanListenerRef.current.remove();
+                const listener = scanListenerRef.current;
+                scanListenerRef.current = null;
+                try {
+                    await listener.remove();
+                } catch {}
             }
 
             // Set up listener for scan results
-            await logToServer('INFO', 'Setting up deviceScanned event listener...');
-            let logCount = 0;
             scanListenerRef.current = await BluetoothLowEnergy.addListener('deviceScanned', async (event: any) => {
-                if (!isScanningRef.current) return;
+                // Mutex guard: ignore packet if already locked on, handshaking, or scanning stopped
+                if (!isScanningRef.current || isLockedOnRef.current || isHandshakingRef.current) return;
 
                 const name = event.device?.name || event.device?.localName || '';
                 const serviceUuids = event.device?.serviceUuids || [];
                 
-                // Diagnostic log for devices with service UUIDs (limit to first 15)
-                if (serviceUuids.length > 0 && logCount < 15) {
-                    logCount++;
-                    await logToServer('INFO', `[DIAGNOSTIC] Scanned device with UUIDs: name="${name || 'Unnamed'}", MAC="${event.device?.deviceId}", serviceUuids=[${serviceUuids.join(', ')}]`);
-                } else if (name && serviceUuids.length === 0 && logCount < 5) {
-                    logCount++;
-                    await logToServer('INFO', `[DIAGNOSTIC] Scanned named device (no UUIDs): name="${name}", MAC="${event.device?.deviceId}"`);
-                }
-
                 // Get any 128-bit UUIDs (length 36, includes hyphens)
                 const validTokens = serviceUuids.filter((uuid: string) => uuid.length === 36);
                 
-                // Since the phone's MAC address remains associated with Yobi,
-                // we bypass name filtering completely and inspect ANY device that has 128-bit Service UUIDs.
-                // This makes scanning robust against OS name caching/hiding.
                 if (validTokens.length > 0) {
-                    await logToServer('SUCCESS', `Attendance signal matched! Device: "${name || 'Unnamed'}", MAC: "${event.device?.deviceId}"`);
-                    
-                    isScanningRef.current = false; // Stop scanning
+                    // Lock immediately so no further packets can trigger concurrent handshakes
+                    isLockedOnRef.current = true;
+                    isScanningRef.current = false;
+
+                    // Immediately detach listener
+                    if (scanListenerRef.current) {
+                        const listener = scanListenerRef.current;
+                        scanListenerRef.current = null;
+                        listener.remove().catch(() => {});
+                    }
+
+                    // Stop physical scanning non-blockingly
+                    BluetoothLowEnergy.stopScan().catch(() => {});
+
+                    console.log(`[Student BLE] Attendance signal matched! Device: "${name || 'Unnamed'}"`);
                     setVerificationStatus('HANDSHAKING');
                     setMessage('Signal received! Connecting...');
                     
-                    await stopNativeScan();
-                    
                     // Attempt handshakes for the advertised UUIDs sequentially.
-                    // This protects against permanent system BLE UUIDs by trying them all.
                     let success = false;
                     for (const detectedToken of validTokens) {
                         const verified = await handleHandshake(detectedToken);
@@ -125,20 +122,19 @@ export default function StudentAttendance() {
                     }
                     
                     if (!success) {
+                        isLockedOnRef.current = false;
+                        isHandshakingRef.current = false;
                         setVerificationStatus('FAILED');
                         setMessage(user?.tenant_type === 'ENTERPRISE' ? 'No active shift matches the scanned beacon.' : 'No active class session matches the scanned beacon.');
-                        await logToServer('WARNING', `All scanned BLE tokens failed backend handshake validation.`);
                     }
                 }
             });
 
-            await logToServer('INFO', 'Starting physical BLE scan...');
             await BluetoothLowEnergy.startScan();
 
             // Safety timeout
             setTimeout(async () => {
-                if (isScanningRef.current) {
-                    await logToServer('WARNING', 'BLE scanning timed out after 30 seconds without finding JKUAT beacon.');
+                if (isScanningRef.current && !isLockedOnRef.current) {
                     await stopNativeScan();
                     setVerificationStatus('FAILED');
                     setMessage('No class found in range. Please try again.');
@@ -152,64 +148,66 @@ export default function StudentAttendance() {
             if (isGestureError && Capacitor.getPlatform() === 'web') {
                 setVerificationStatus('IDLE');
                 setMessage('Click below to activate Bluetooth scanning.');
-                await logToServer('INFO', 'Web browser waiting for user click gesture before requesting Bluetooth.');
             } else {
                 toast.error('Failed to start BLE scanner: ' + error.message);
-                await logToServer('ERROR', `BLE Scanner failed to start: ${error.message}`);
                 setVerificationStatus('FAILED');
                 setMessage('Bluetooth error: ' + error.message);
             }
         }
     };
 
-
     const stopNativeScan = async () => {
         isScanningRef.current = false;
+        if (scanListenerRef.current) {
+            const listener = scanListenerRef.current;
+            scanListenerRef.current = null;
+            try {
+                await listener.remove();
+            } catch {}
+        }
         try {
             await BluetoothLowEnergy.stopScan();
-            await logToServer('INFO', 'BLE scanning stopped.');
-            if (scanListenerRef.current) {
-                await scanListenerRef.current.remove();
-                scanListenerRef.current = null;
-            }
         } catch (e: any) {
             console.error('Failed to stop scan', e);
-            await logToServer('WARNING', `Failed to stop scan: ${e.message}`);
         }
     };
 
     const handleHandshake = async (detectedToken: string): Promise<boolean> => {
+        if (isHandshakingRef.current) return false;
+        isHandshakingRef.current = true;
         setVerificationStatus('HANDSHAKING');
         try {
             const deviceInfo = await Device.getId();
             const deviceId = deviceInfo.identifier;
             const normalizedToken = detectedToken.toLowerCase();
 
-            await logToServer('INFO', `Attempting backend handshake. Token: ${normalizedToken}, DeviceID: ${deviceId}`);
-
             const response = await apiRequest<any>(endpoints.attendanceHandshake, {
                 method: 'POST',
                 body: JSON.stringify({ token: normalizedToken, device_id: deviceId })
             });
 
-            if (response.status === 'VERIFIED' || response.message?.includes('successful')) {
-                await logToServer('SUCCESS', `Handshake VERIFIED by backend for Session ID: ${response.session_id}`);
-                // Read the actual session_id returned by the backend
-                setSessionId(response.session_id);
+            if (response.status === 'VERIFIED' || response.message?.includes('successful') || response.session_id) {
+                const targetSessionId = response.session_id;
+                setSessionId(targetSessionId);
 
-                const status = await apiRequest<any>(endpoints.biometricStatus);
-                setBiometricStatus(status);
+                try {
+                    const status = await apiRequest<any>(endpoints.biometricStatus);
+                    setBiometricStatus(status);
+                } catch (e) {
+                    console.warn('[Student BLE] Biometric status fetch warning:', e);
+                }
+
                 setVerificationStatus('READY_TO_VERIFY');
                 toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Shift Beacon Detected! Please verify your identity.' : 'Class Detected! Please verify your identity.');
                 return true;
             } else {
-                await logToServer('ERROR', `Handshake rejected by backend: ${JSON.stringify(response)}`);
                 return false;
             }
         } catch (err: any) {
             console.error('Handshake failed', err);
-            await logToServer('ERROR', `Handshake API request failed: ${err.message}`);
             return false;
+        } finally {
+            isHandshakingRef.current = false;
         }
     };
 
