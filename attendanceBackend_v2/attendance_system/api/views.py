@@ -2346,6 +2346,7 @@ class OfflineBatchSyncView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
+        from api.services import generate_session_totp_tokens
         tenant = get_tenant_context(request)
         sessions_data = request.data.get('sessions', [])
         records_data = request.data.get('records', [])
@@ -2355,19 +2356,31 @@ class OfflineBatchSyncView(APIView):
         errors = []
 
         # 1. Process Offline Sessions
-        session_id_map = {} # Maps offline session ID -> DB LectureSession instance
+        session_id_map = {}      # Maps offline session ID -> DB LectureSession instance
+        session_mapping = {}     # Maps offline session ID -> DB integer ID for frontend transition
+
         for s_data in sessions_data:
             try:
                 offline_id = s_data.get('id')
+                session_seed = s_data.get('sessionSeed')
                 course_code = s_data.get('courseCode', 'GEN-101')
                 course_name = s_data.get('courseName', 'General Course')
                 start_time_str = s_data.get('startTime')
+                end_time_str = s_data.get('endTime')
                 
                 start_time = timezone.now()
                 if start_time_str:
                     try:
                         from dateutil.parser import parse
                         start_time = parse(start_time_str)
+                    except Exception:
+                        pass
+
+                end_time = None
+                if end_time_str:
+                    try:
+                        from dateutil.parser import parse
+                        end_time = parse(end_time_str)
                     except Exception:
                         pass
 
@@ -2378,19 +2391,63 @@ class OfflineBatchSyncView(APIView):
                 if not unit and course_code:
                     unit = Unit.objects.filter(code__iexact=course_code, tenant=tenant).first()
 
+                lecturer_user = request.user if request.user.role == 'LECTURER' else None
+                if not lecturer_user and offline_id and offline_id.startswith('OFFLINE_'):
+                    parts = offline_id.split('_')
+                    for part in parts:
+                        if part.startswith('L') and part[1:].isdigit():
+                            lecturer_user = User.objects.filter(id=int(part[1:])).first()
+                            break
+                if not lecturer_user:
+                    lecturer_user = User.objects.filter(role='LECTURER').first() or request.user
+
                 session, created = LectureSession.objects.get_or_create(
-                    lecturer=request.user if request.user.role == 'LECTURER' else None,
+                    lecturer=lecturer_user,
                     course_code=course_code,
                     start_time=start_time,
                     defaults={
-                        'tenant': tenant,
+                        'tenant': tenant or getattr(lecturer_user, 'tenant', None),
                         'unit': unit,
                         'course_name': course_name,
-                        'is_active': False
+                        'is_active': False,
+                        'end_time': end_time
                     }
                 )
+                if not created and end_time and not session.end_time:
+                    session.end_time = end_time
+                    session.save(update_fields=['end_time'])
+
                 if offline_id:
                     session_id_map[offline_id] = session
+                    session_mapping[offline_id] = session.id
+
+                # Cryptographic TOTP Token Generation for Offline Beacon Reconciliation
+                if session_seed:
+                    try:
+                        start_ts = start_time.timestamp()
+                        totp_tokens = generate_session_totp_tokens(session_seed, start_ts)
+                        if totp_tokens:
+                            existing_tokens = set(BLEHandshake.objects.filter(session=session).values_list('token', flat=True))
+                            new_handshakes = [
+                                BLEHandshake(session=session, token=tok)
+                                for tok in totp_tokens if tok not in existing_tokens
+                            ]
+                            if new_handshakes:
+                                BLEHandshake.objects.bulk_create(new_handshakes, batch_size=500, ignore_conflicts=True)
+
+                            # Reconcile previously synced attendance records attached to placeholders with these tokens
+                            matched_handshakes = BLEHandshake.objects.filter(token__in=totp_tokens).exclude(session=session)
+                            for mh in matched_handshakes:
+                                old_session = mh.session
+                                mh.session = session
+                                mh.save(update_fields=['session'])
+                                if old_session and old_session.course_code == "OFFLINE-SYNC":
+                                    AttendanceRecord.objects.filter(session=old_session).update(session=session)
+                                    if not AttendanceRecord.objects.filter(session=old_session).exists():
+                                        old_session.delete()
+                    except Exception as e:
+                        errors.append(f"TOTP handshake error ({offline_id}): {str(e)}")
+
                 synced_sessions_count += 1
             except Exception as e:
                 errors.append(f"Session error ({s_data.get('id')}): {str(e)}")
@@ -2401,9 +2458,11 @@ class OfflineBatchSyncView(APIView):
                 student_id = r_data.get('studentId')
                 student_code = r_data.get('studentCode')
                 method = r_data.get('verificationMethod', 'FINGERPRINT')
+                if method not in ['FACE', 'FINGERPRINT', 'NONE']:
+                    method = 'FINGERPRINT'
                 ts_str = r_data.get('timestamp')
                 offline_session_id = str(r_data.get('sessionId', '')).strip()
-                detected_token = str(r_data.get('detectedToken', '')).strip()
+                detected_token = str(r_data.get('detectedToken', '')).strip().lower()
 
                 record_ts = timezone.now()
                 if ts_str:
@@ -2439,7 +2498,7 @@ class OfflineBatchSyncView(APIView):
                 if offline_session_id and offline_session_id in session_id_map:
                     session = session_id_map[offline_session_id]
 
-                # 2. From online BLE handshake token lookup
+                # 2. From online/offline BLE handshake token lookup (matches cryptographic TOTP tokens)
                 if not session and detected_token:
                     handshake = BLEHandshake.objects.filter(token__iexact=detected_token).select_related('session').first()
                     if handshake and handshake.session:
@@ -2480,6 +2539,10 @@ class OfflineBatchSyncView(APIView):
                     if offline_session_id:
                         session_id_map[offline_session_id] = session
 
+                # If we have a detected_token and handshake record wasn't found, store the token linked to session
+                if detected_token and not BLEHandshake.objects.filter(token__iexact=detected_token).exists():
+                    BLEHandshake.objects.create(session=session, token=detected_token)
+
                 # Upsert attendance record
                 att_record, created = AttendanceRecord.objects.get_or_create(
                     student=student,
@@ -2510,6 +2573,7 @@ class OfflineBatchSyncView(APIView):
             "message": f"Successfully synced {synced_sessions_count} session(s) and {synced_records_count} attendance record(s).",
             "synced_sessions": synced_sessions_count,
             "synced_records": synced_records_count,
+            "session_mapping": session_mapping,
             "errors": errors
         }, status=status.HTTP_200_OK)
 

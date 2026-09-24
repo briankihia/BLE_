@@ -1,6 +1,8 @@
 import json
 import os
 import datetime
+import hmac
+import hashlib
 from cryptography.fernet import Fernet
 from django.conf import settings
 import uuid
@@ -9,6 +11,32 @@ import uuid
 
 def get_fernet():
     return Fernet(settings.FERNET_KEY)
+
+def format_hex_to_uuid(hex32: str) -> str:
+    """
+    Formats a 32-character hex string into a standard RFC 4122 v4 UUID format (8-4-4-4-12).
+    Matches the exact TypeScript implementation in offlineBLE.ts.
+    """
+    clean = "".join([c for c in str(hex32) if c in "0123456789abcdefABCDEF"]).ljust(32, '0')[:32].lower()
+    return f"{clean[0:8]}-{clean[8:12]}-4{clean[13:16]}-a{clean[17:20]}-{clean[20:32]}"
+
+def generate_session_totp_tokens(session_seed: str, start_time_sec: float, duration_seconds: int = 18000, epoch_window_sec: int = 30) -> list:
+    """
+    Generates all valid deterministic TOTP UUID tokens for an offline session window.
+    Spans from 30 minutes before start_time_sec to duration_seconds (default 5 hours).
+    Each window slice is 30 seconds, generating deterministic UUIDs that match student detections.
+    """
+    if not session_seed:
+        return []
+    tokens = []
+    start_slice = int((start_time_sec - 1800) // epoch_window_sec)
+    end_slice = int((start_time_sec + duration_seconds) // epoch_window_sec)
+    key = str(session_seed).encode('utf-8')
+    for slice_idx in range(start_slice, end_slice + 1):
+        message = f"{session_seed}:{slice_idx}".encode('utf-8')
+        raw_hex = hmac.new(key, message, hashlib.sha256).hexdigest()
+        tokens.append(format_hex_to_uuid(raw_hex))
+    return tokens
 
 def generate_qr_payload(user):
     """
@@ -84,3 +112,4 @@ def generate_summary_report(session_id):
         
     except Exception as e:
         print(f"Error generating report for session {session_id}: {e}")
+
