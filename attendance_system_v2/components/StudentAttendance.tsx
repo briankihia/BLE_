@@ -85,8 +85,10 @@ export default function StudentAttendance() {
                 const name = event.device?.name || event.device?.localName || '';
                 const serviceUuids = event.device?.serviceUuids || [];
                 
-                // Get any 128-bit UUIDs (length 36, includes hyphens)
-                const validTokens = serviceUuids.filter((uuid: string) => uuid.length === 36);
+                // Get ONLY Attenda 128-bit UUIDs (length 36, starts with dedicated 'a77d' signature)
+                const validTokens = serviceUuids.filter((uuid: string) => 
+                    typeof uuid === 'string' && uuid.length === 36 && uuid.toLowerCase().startsWith('a77d')
+                );
                 
                 if (validTokens.length > 0) {
                     // Lock immediately so no further packets can trigger concurrent handshakes
@@ -103,9 +105,9 @@ export default function StudentAttendance() {
                     // Stop physical scanning non-blockingly
                     BluetoothLowEnergy.stopScan().catch(() => {});
 
-                    console.log(`[Student BLE] Attendance signal matched! Device: "${name || 'Unnamed'}"`);
+                    console.log(`[Student BLE] Attenda classroom signal matched! Device: "${name || 'Attenda'}"`);
                     setVerificationStatus('HANDSHAKING');
-                    setMessage('Signal received! Connecting...');
+                    setMessage('Attenda signal received! Verifying beacon...');
                     
                     // Attempt handshakes for the advertised UUIDs sequentially.
                     let success = false;
@@ -175,7 +177,12 @@ export default function StudentAttendance() {
         try {
             const deviceInfo = await Device.getId();
             const deviceId = deviceInfo.identifier;
-            const normalizedToken = detectedToken.toLowerCase();
+            const normalizedToken = detectedToken.toLowerCase().trim();
+
+            if (!normalizedToken.startsWith('a77d')) {
+                console.warn('[Student BLE] Ignored non-Attenda token:', normalizedToken);
+                return false;
+            }
 
             try {
                 const response = await apiRequest<any>(endpoints.attendanceHandshake, {
@@ -206,13 +213,24 @@ export default function StudentAttendance() {
                     toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Shift Beacon Detected! Please verify your identity.' : 'Class Detected! Please verify your identity.');
                     return true;
                 }
-            } catch (netErr) {
-                console.warn('[Student BLE] Backend handshake unreachable, proceeding in offline mode:', netErr);
-                // Offline fallback: Accept valid token format and prompt for offline identity verification
-                setSessionId(normalizedToken as any);
-                setVerificationStatus('READY_TO_VERIFY');
-                toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Beacon Detected (Offline Mode)! Please verify your identity.' : 'Class Beacon Detected (Offline Mode)! Please verify your identity.');
-                return true;
+            } catch (netErr: any) {
+                // Differentiate real network failure (offline) vs server rejection
+                const isNetworkDown = !navigator.onLine || 
+                                      netErr?.message?.includes('Failed to fetch') || 
+                                      netErr?.message?.includes('NetworkError') || 
+                                      netErr?.message?.includes('network') ||
+                                      netErr?.name === 'TypeError';
+
+                if (isNetworkDown) {
+                    console.log('[Student BLE] Operating in offline mode with verified Attenda token:', normalizedToken);
+                    setSessionId(normalizedToken as any);
+                    setVerificationStatus('READY_TO_VERIFY');
+                    toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Beacon Detected (Offline Mode)! Please verify your identity.' : 'Class Beacon Detected (Offline Mode)! Please verify your identity.');
+                    return true;
+                } else {
+                    console.warn('[Student BLE] Server rejected token:', netErr?.message || netErr);
+                    return false;
+                }
             }
 
             return false;
@@ -224,32 +242,54 @@ export default function StudentAttendance() {
         }
     };
 
+    const handleResetToScan = async () => {
+        localStorage.removeItem('student_verified_session_id');
+        setSessionId(null);
+        setVerificationStatus('IDLE');
+        setMessage('');
+        await startNativeScan();
+    };
+
     useEffect(() => {
         const checkActiveSession = async () => {
             const storedSessionId = localStorage.getItem('student_verified_session_id');
             if (storedSessionId) {
-                try {
-                    const parsedId = parseInt(storedSessionId);
-                    
-                    // Verify if the session is active on the backend
-                    await apiRequest<any>(endpoints.sessionTokens(parsedId));
-                    
-                    // Restore state if active
-                    setSessionId(parsedId);
-                    setVerificationStatus('VERIFIED');
-                    logToServer('INFO', `Restored verified status for ongoing active session ${parsedId}. Bypassing registration scan.`);
-                } catch (error) {
+                const parsedId = parseInt(storedSessionId);
+                const isNumeric = !isNaN(parsedId) && String(parsedId) === storedSessionId.trim();
+
+                if (isNumeric) {
+                    try {
+                        // Verify if the session is still active on the backend
+                        await apiRequest<any>(endpoints.sessionTokens(parsedId));
+                        setSessionId(parsedId);
+                        setVerificationStatus('VERIFIED');
+                        logToServer('INFO', `Restored verified status for active session ${parsedId}.`);
+                        return;
+                    } catch (error) {
+                        console.log("[StudentAttendance] Online session ended or inactive. Resetting scanner.");
+                        localStorage.removeItem('student_verified_session_id');
+                        await startNativeScan();
+                        return;
+                    }
+                } else {
                     // Check if student has offline record stored
                     try {
                         const { getOfflineAttendanceRecords } = await import('@/lib/offlineBLE');
                         const offlineRecs = await getOfflineAttendanceRecords(storedSessionId);
                         if (offlineRecs.length > 0) {
-                            setSessionId(storedSessionId as any);
-                            setVerificationStatus('VERIFIED');
-                            return;
+                            const latestRec = offlineRecs[offlineRecs.length - 1];
+                            const recordTime = new Date(latestRec.timestamp).getTime();
+                            const isRecent = Date.now() - recordTime < 2 * 60 * 60 * 1000; // within 2 hours
+                            
+                            // If record is fresh and not yet expired
+                            if (isRecent) {
+                                setSessionId(storedSessionId as any);
+                                setVerificationStatus('VERIFIED');
+                                return;
+                            }
                         }
                     } catch {}
-                    console.log("[StudentAttendance] Stale or unverified session. Clearing state and scanning.", error);
+                    console.log("[StudentAttendance] Expired or stale offline session. Resetting scanner.");
                     localStorage.removeItem('student_verified_session_id');
                     await startNativeScan();
                 }
@@ -420,7 +460,14 @@ export default function StudentAttendance() {
                                 Your attendance signature has been securely recorded.
                             </div>
                         </div>
-                        {sessionId && <PresenceTracker sessionId={sessionId} />}
+                        <Button
+                            onClick={handleResetToScan}
+                            variant="outline"
+                            className="w-full max-w-[240px] h-10 bg-[#191C22] hover:bg-[#24272E] text-[#F2F3EF] border border-[#24272E] font-medium text-xs rounded-xl shadow-sm"
+                        >
+                            Scan for Next Class
+                        </Button>
+                        {typeof sessionId === 'number' && !isNaN(sessionId) && <PresenceTracker sessionId={sessionId} />}
                     </div>
                 )}
 

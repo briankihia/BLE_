@@ -14,11 +14,12 @@ def get_fernet():
 
 def format_hex_to_uuid(hex32: str) -> str:
     """
-    Formats a 32-character hex string into a standard RFC 4122 v4 UUID format (8-4-4-4-12).
+    Formats a 32-character hex string into a standard RFC 4122 v4 UUID format (8-4-4-4-12)
+    with a dedicated 'a77d' (ATTD) namespace prefix for Attenda beacons.
     Matches the exact TypeScript implementation in offlineBLE.ts.
     """
     clean = "".join([c for c in str(hex32) if c in "0123456789abcdefABCDEF"]).ljust(32, '0')[:32].lower()
-    return f"{clean[0:8]}-{clean[8:12]}-4{clean[13:16]}-a{clean[17:20]}-{clean[20:32]}"
+    return f"a77d{clean[4:8]}-{clean[8:12]}-4{clean[13:16]}-a{clean[17:20]}-{clean[20:32]}"
 
 def generate_session_totp_tokens(session_seed: str, start_time_sec: float, duration_seconds: int = 18000, epoch_window_sec: int = 30) -> list:
     """
@@ -67,10 +68,11 @@ def decrypt_payload(token):
 
 def generate_ble_handshake(session_id):
     """
-    Generates a plain UUID for BLE broadcasting. 
+    Generates an Attenda UUID for BLE broadcasting with the a77d prefix.
     The security is handled by database lookup on the backend.
     """
-    return str(uuid.uuid4())
+    raw_hex = os.urandom(16).hex()
+    return format_hex_to_uuid(raw_hex)
 
 def decrypt_ble_handshake(token):
     return decrypt_payload(token)

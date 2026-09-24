@@ -40,10 +40,10 @@ function bufferToHex(buffer: ArrayBuffer | Uint8Array): string {
         .join('');
 }
 
-// Helper: Format raw 32-hex hash into standard 128-bit UUID format (8-4-4-4-12)
+// Helper: Format raw 32-hex hash into standard 128-bit UUID format (8-4-4-4-12) with a77d prefix
 export function formatHexToUuid(hex32: string): string {
     const clean = hex32.replace(/[^0-9a-fA-F]/g, '').padEnd(32, '0').slice(0, 32);
-    return `${clean.substring(0, 8)}-${clean.substring(8, 12)}-4${clean.substring(13, 16)}-a${clean.substring(17, 20)}-${clean.substring(20, 32)}`.toLowerCase();
+    return `a77d${clean.substring(4, 8)}-${clean.substring(8, 12)}-4${clean.substring(13, 16)}-a${clean.substring(17, 20)}-${clean.substring(20, 32)}`.toLowerCase();
 }
 
 /**
@@ -53,7 +53,7 @@ export function formatHexToUuid(hex32: string): string {
 export async function generateRollingTOTPToken(sessionSeed: string, epochWindowSec = 30, offsetWindows = 0): Promise<string> {
     if (typeof window === 'undefined' || !window.crypto || !window.crypto.subtle) {
         // Fallback pseudorandom format
-        return `00000000-0000-4000-a000-${Math.floor(Date.now() / 1000).toString(16).padStart(12, '0')}`;
+        return `a77d0000-0000-4000-a000-${Math.floor(Date.now() / 1000).toString(16).padStart(12, '0')}`;
     }
 
     const currentSlice = Math.floor(Date.now() / (epochWindowSec * 1000)) + offsetWindows;
