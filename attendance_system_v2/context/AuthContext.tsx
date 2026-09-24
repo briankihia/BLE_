@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { apiRequest, endpoints } from '@/lib/api';
 
 import { saveOfflineCredentials } from '@/lib/offlineAuth';
+import { syncOfflineData } from '@/lib/offlineSync';
 
 interface User {
     id: number;
@@ -71,6 +72,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         setIsLoading(false);
     }, []);
+
+    // Automatic Cloud Reconciliation: Sync pending offline sessions & tickets when online
+    useEffect(() => {
+        const triggerBackgroundSync = async () => {
+            if (typeof window !== 'undefined' && navigator.onLine && (token || localStorage.getItem('auth_token'))) {
+                try {
+                    const res = await syncOfflineData();
+                    if (res.success && (res.syncedSessions > 0 || res.syncedRecords > 0)) {
+                        toast.success(`Cloud Reconciled: Synced ${res.syncedSessions} session(s) & ${res.syncedRecords} check-in(s).`);
+                    }
+                } catch (err) {
+                    console.warn('[AutoSync] Reconciliation skipped:', err);
+                }
+            }
+        };
+
+        const timer = setTimeout(triggerBackgroundSync, 3000);
+        const handleOnline = () => triggerBackgroundSync();
+
+        window.addEventListener('online', handleOnline);
+        const interval = setInterval(triggerBackgroundSync, 60000);
+
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('online', handleOnline);
+            clearInterval(interval);
+        };
+    }, [token]);
 
     const login = (accessToken: string, refreshToken: string, newUser: User, shouldRedirect = true, password?: string) => {
         console.log('[AuthContext] Login called for:', newUser.email);
