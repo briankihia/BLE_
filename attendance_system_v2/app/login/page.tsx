@@ -46,23 +46,27 @@ export default function LoginPage() {
             const payload = { username, password };
             console.log('[Login] Submitting payload to API:', payload);
 
-            const data = await apiRequest<{ access: string; refresh: string }>(endpoints.login, {
+            const data = await apiRequest<{ access: string; refresh: string; user?: any }>(endpoints.login, {
                 method: 'POST',
                 body: JSON.stringify(payload),
             });
 
-            console.log('[Login] Success, received tokens. Fetching profile...');
+            console.log('[Login] Success, processing profile...');
 
-            // Fetch user profile using the new token
-            const user = await apiRequest<any>(endpoints.profile, {
-                token: data.access,
-            });
+            // Use the consolidated user profile if provided by the login endpoint,
+            // otherwise fallback to a separate GET profile request.
+            let user = data.user;
+            if (!user) {
+                user = await apiRequest<any>(endpoints.profile, {
+                    token: data.access,
+                });
+            }
 
-            if (user.role) {
+            if (user && user.role) {
                 user.role = user.role.toLowerCase();
             }
 
-            console.log('[Login] Fetched user profile:', user);
+            console.log('[Login] Authenticated user profile:', user);
             login(data.access, data.refresh, user, true, password);
 
         } catch (error: any) {

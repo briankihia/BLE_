@@ -43,7 +43,7 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
     ...customConfig,
   };
 
-  const baseUrl = await getBaseUrl();
+  const baseUrl = getBaseUrlSync();
   const url = `${baseUrl}${endpoint}`;
   console.log(`[API] Requesting: ${url}`, config);
 

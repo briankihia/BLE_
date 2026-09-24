@@ -46,17 +46,13 @@ export default function LecturerBLEBroadcaster({
 
     const isOfflineActive = isOffline || readyState === ReadyState.CLOSED || !socketUrl;
 
-    const logToServer = async (level: string, message: string) => {
+    const logToServer = (level: string, message: string) => {
         console.log(`[Lecturer BLE] [${level}] ${message}`);
         if (!isOfflineActive) {
-            try {
-                await apiRequest(endpoints.clientLog, {
-                    method: 'POST',
-                    body: JSON.stringify({ level, message })
-                });
-            } catch {
-                // Ignore log transport failure
-            }
+            apiRequest(endpoints.clientLog, {
+                method: 'POST',
+                body: JSON.stringify({ level, message })
+            }).catch(() => {});
         }
     };
 
