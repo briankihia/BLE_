@@ -54,31 +54,29 @@ export function getCachedApiUrl(): string {
   return DEFAULT_API_URL;
 }
 
+let isFetchingRemote = false;
+
 /**
- * Fetches the latest API base URL from Firebase Remote Config.
- * Updates local cache and returns the active URL.
+ * Refreshes the API URL from Firebase Remote Config in the background without blocking execution.
  */
-export async function getRemoteApiUrl(): Promise<string> {
+export async function refreshRemoteApiUrlInBackground(): Promise<string | null> {
   const isNative = typeof window !== 'undefined' && typeof (window as any).Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform && (window as any).Capacitor.isNativePlatform();
 
   if (!isNative && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
     return process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
   }
 
-  const fallbackUrl = getCachedApiUrl();
-
-  if (typeof window === 'undefined' || !app) {
-    return fallbackUrl;
+  if (typeof window === 'undefined' || !app || isFetchingRemote) {
+    return null;
   }
 
+  isFetchingRemote = true;
   try {
     const remoteConfig = getRemoteConfig(app);
-    // In production, cache config for 1 hour. Set to 0 in development.
-    remoteConfig.settings.minimumFetchIntervalMillis = 
-      process.env.NODE_ENV === 'production' ? 3600000 : 0;
+    remoteConfig.settings.minimumFetchIntervalMillis = 3600000; // 1 hour cache
     
     remoteConfig.defaultConfig = {
-      api_base_url: fallbackUrl,
+      api_base_url: getCachedApiUrl(),
     };
 
     await fetchAndActivate(remoteConfig);
@@ -90,8 +88,21 @@ export async function getRemoteApiUrl(): Promise<string> {
       return remoteUrl;
     }
   } catch (error) {
-    console.warn('[Firebase RemoteConfig] Using cached fallback:', error);
+    console.warn('[Firebase RemoteConfig] Background fetch warning:', error);
+  } finally {
+    isFetchingRemote = false;
   }
-
-  return fallbackUrl;
+  return null;
 }
+
+/**
+ * Returns the active API base URL instantly from memory or local cache,
+ * and triggers a non-blocking background refresh.
+ */
+export async function getRemoteApiUrl(): Promise<string> {
+  const cachedUrl = getCachedApiUrl();
+  // Fire-and-forget background refresh without delaying the API request
+  refreshRemoteApiUrlInBackground().catch(() => {});
+  return cachedUrl;
+}
+

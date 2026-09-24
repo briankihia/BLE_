@@ -11,7 +11,8 @@ from api.models import (
 from api.serializers import (
     LectureSessionSerializer, LectureSessionDetailSerializer, AttendanceRecordSerializer,
     RegisterSerializer, StudentAttendanceRecordSerializer, CourseSerializer, UnitSerializer,
-    CurriculumUnitSerializer, LecturerUnitAssignmentSerializer
+    CurriculumUnitSerializer, LecturerUnitAssignmentSerializer, CustomTokenObtainPairSerializer,
+    get_user_profile_data
 )
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
@@ -34,8 +35,9 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 class CustomTokenObtainPairView(TokenObtainPairView):
     """
-    Login endpoint with strict rate limiting to prevent brute-force attacks.
+    Login endpoint returning tokens and user profile in 1 consolidated response.
     """
+    serializer_class = CustomTokenObtainPairSerializer
     throttle_classes = [AuthAnonRateThrottle]
 
 
@@ -103,46 +105,8 @@ class UserProfileView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        user = request.user
-        profile_data = None
-        tenant_type = 'CAMPUS'
-        if user.tenant:
-            tenant_type = user.tenant.tenant_type
-            if tenant_type == 'CAMPUS':
-                profile = getattr(user, 'campus_profile', None)
-                if profile:
-                    profile_data = {
-                        "student_id": profile.student_id,
-                        "department": profile.department,
-                        "major": profile.major,
-                        "year_of_study": profile.year_of_study,
-                    }
-            elif tenant_type == 'ENTERPRISE':
-                profile = getattr(user, 'enterprise_profile', None)
-                if profile:
-                    profile_data = {
-                        "employee_id": profile.employee_id,
-                        "department": profile.department,
-                        "job_title": profile.job_title,
-                        "date_joined": profile.date_joined.strftime('%Y-%m-%d') if profile.date_joined else None,
-                        "manager_id": profile.manager.id if profile.manager else None,
-                        "manager_username": profile.manager.username if profile.manager else None,
-                    }
+        return Response(get_user_profile_data(request.user))
 
-        return Response({
-            "id": user.id,
-            "username": user.username,
-            "email": user.email,
-            "first_name": user.first_name,
-            "last_name": user.last_name,
-            "role": user.role,
-            "is_staff": user.is_staff,
-            "is_superuser": user.is_superuser and user.tenant is None,
-            "tenant_name": user.tenant.name if user.tenant else "System",
-            "tenant_type": tenant_type,
-            "primary_device_id": user.primary_device_id,
-            "profile_data": profile_data
-        })
 
 class StudentBiometricStatusView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -646,9 +610,19 @@ class VerifyHandshakeView(APIView):
         except Exception as e:
             print(f" [HANDSHAKE ERROR] Failed to send presence update to dashboard: {e}")
 
+        # Biometric registration status for student
+        has_face = bool(request.user.face_encoding and len(request.user.face_encoding) > 0)
+        has_fingerprint = False
+        if request.user.credential_id and str(request.user.credential_id).strip() not in ['', 'None', 'null', 'undefined']:
+            has_fingerprint = True
+        if request.user.primary_device_id and str(request.user.primary_device_id).strip() not in ['', 'None', 'null', 'undefined']:
+            has_fingerprint = True
+
         return Response({
             "status": "VERIFIED",
             "session_id": session.id,
+            "has_face_registered": has_face,
+            "has_fingerprint_registered": has_fingerprint,
             "message": "Handshake successful. Authorization granted."
         })
 

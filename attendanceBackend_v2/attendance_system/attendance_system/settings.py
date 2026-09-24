@@ -223,13 +223,13 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.UserRateThrottle',
     ),
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '30/minute',
-        'user': '120/minute',
-        'auth': '5/minute',
-        'biometric': '6/minute',
-        'handshake': '15/minute',
-        'heartbeat': '15/minute',
-        'admin': '30/minute',
+        'anon': '120/minute',
+        'user': '300/minute',
+        'auth': '30/minute',
+        'biometric': '30/minute',
+        'handshake': '60/minute',
+        'heartbeat': '60/minute',
+        'admin': '60/minute',
     }
 }
 

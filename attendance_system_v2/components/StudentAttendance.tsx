@@ -31,16 +31,12 @@ export default function StudentAttendance() {
     const isHandshakingRef = useRef(false);
     const scanListenerRef = useRef<any>(null);
 
-    const logToServer = async (level: string, message: string) => {
+    const logToServer = (level: string, message: string) => {
         console.log(`[Student BLE] [${level}] ${message}`);
-        try {
-            await apiRequest(endpoints.clientLog, {
-                method: 'POST',
-                body: JSON.stringify({ level, message })
-            });
-        } catch {
-            // Ignore client-log transport failures
-        }
+        apiRequest(endpoints.clientLog, {
+            method: 'POST',
+            body: JSON.stringify({ level, message })
+        }).catch(() => {});
     };
 
     const startNativeScan = async () => {
@@ -191,11 +187,19 @@ export default function StudentAttendance() {
                     const targetSessionId = response.session_id;
                     setSessionId(targetSessionId);
 
-                    try {
-                        const status = await apiRequest<any>(endpoints.biometricStatus);
-                        setBiometricStatus(status);
-                    } catch (e) {
-                        console.warn('[Student BLE] Biometric status fetch warning:', e);
+                    // Use biometric status directly from handshake payload if available
+                    if (response.has_face_registered !== undefined || response.has_fingerprint_registered !== undefined) {
+                        setBiometricStatus({
+                            has_face_registered: !!response.has_face_registered,
+                            has_fingerprint_registered: !!response.has_fingerprint_registered
+                        });
+                    } else {
+                        try {
+                            const status = await apiRequest<any>(endpoints.biometricStatus);
+                            setBiometricStatus(status);
+                        } catch (e) {
+                            console.warn('[Student BLE] Biometric status fetch warning:', e);
+                        }
                     }
 
                     setVerificationStatus('READY_TO_VERIFY');
@@ -233,7 +237,7 @@ export default function StudentAttendance() {
                     // Restore state if active
                     setSessionId(parsedId);
                     setVerificationStatus('VERIFIED');
-                    await logToServer('INFO', `Restored verified status for ongoing active session ${parsedId}. Bypassing registration scan.`);
+                    logToServer('INFO', `Restored verified status for ongoing active session ${parsedId}. Bypassing registration scan.`);
                 } catch (error) {
                     // Check if student has offline record stored
                     try {

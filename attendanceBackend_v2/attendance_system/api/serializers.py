@@ -1,5 +1,54 @@
 from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import User, LectureSession, AttendanceRecord, CampusProfile, EnterpriseProfile, Course, Unit, CurriculumUnit, LecturerUnitAssignment
+
+def get_user_profile_data(user):
+    profile_data = None
+    tenant_type = 'CAMPUS'
+    if user.tenant:
+        tenant_type = user.tenant.tenant_type
+        if tenant_type == 'CAMPUS':
+            profile = getattr(user, 'campus_profile', None)
+            if profile:
+                profile_data = {
+                    "student_id": profile.student_id,
+                    "department": profile.department,
+                    "major": profile.major,
+                    "year_of_study": profile.year_of_study,
+                }
+        elif tenant_type == 'ENTERPRISE':
+            profile = getattr(user, 'enterprise_profile', None)
+            if profile:
+                profile_data = {
+                    "employee_id": profile.employee_id,
+                    "department": profile.department,
+                    "job_title": profile.job_title,
+                    "date_joined": profile.date_joined.strftime('%Y-%m-%d') if profile.date_joined else None,
+                    "manager_id": profile.manager.id if profile.manager else None,
+                    "manager_username": profile.manager.username if profile.manager else None,
+                }
+
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "role": user.role,
+        "is_staff": user.is_staff,
+        "is_superuser": user.is_superuser and user.tenant is None,
+        "tenant_name": user.tenant.name if user.tenant else "System",
+        "tenant_type": tenant_type,
+        "primary_device_id": user.primary_device_id,
+        "profile_data": profile_data
+    }
+
+class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    def validate(self, attrs):
+        data = super().validate(attrs)
+        data['user'] = get_user_profile_data(self.user)
+        return data
+
 
 class CourseSerializer(serializers.ModelSerializer):
     enrolled_count = serializers.SerializerMethodField()
