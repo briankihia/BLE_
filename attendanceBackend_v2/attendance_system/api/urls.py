@@ -42,6 +42,7 @@ urlpatterns = [
     path('student/history/', views.StudentAttendanceHistoryView.as_view(), name='student_history'),
     path('attendance/checkout/', views.CheckoutView.as_view(), name='attendance_checkout'),
     path('attendance/submit-signature/', views.SubmitSignatureView.as_view(), name='submit_signature'),
+    path('attendance/offline-batch-sync/', views.OfflineBatchSyncView.as_view(), name='offline_batch_sync'),
     path('sessions/<int:session_id>/export-pdf/', views.ExportSessionPDFView.as_view(), name='export_session_pdf'),
 
     # Lecturer Academic & Roster Routes
