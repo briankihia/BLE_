@@ -5,8 +5,11 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { apiRequest, endpoints } from '@/lib/api';
 
+import { saveOfflineCredentials } from '@/lib/offlineAuth';
+
 interface User {
     id: number;
+    username?: string;
     email: string;
     first_name: string;
     last_name: string;
@@ -15,12 +18,14 @@ interface User {
     tenant_type?: 'CAMPUS' | 'ENTERPRISE';
     tenant_name?: string;
     profile_data?: any;
+    is_offline?: boolean;
 }
 
 interface AuthContextType {
     user: User | null;
     token: string | null;
-    login: (accessToken: string, refreshToken: string, user: User, shouldRedirect?: boolean) => void;
+    login: (accessToken: string, refreshToken: string, user: User, shouldRedirect?: boolean, password?: string) => void;
+    loginOffline: (user: User, token?: string, shouldRedirect?: boolean) => void;
     register: (data: any) => Promise<void>;
     logout: () => void;
     isLoading: boolean;
@@ -67,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
     }, []);
 
-    const login = (accessToken: string, refreshToken: string, newUser: User, shouldRedirect = true) => {
+    const login = (accessToken: string, refreshToken: string, newUser: User, shouldRedirect = true, password?: string) => {
         console.log('[AuthContext] Login called for:', newUser.email);
         setToken(accessToken);
         setRefreshToken(refreshToken);
@@ -75,22 +80,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('auth_token', accessToken);
         localStorage.setItem('auth_refresh', refreshToken);
         localStorage.setItem('auth_user', JSON.stringify(newUser));
+        
+        // Seed/update offline credentials vault in background
+        saveOfflineCredentials({
+            user: newUser,
+            password,
+            token: accessToken,
+            refreshToken
+        }).catch(err => console.warn('[AuthContext] Failed to seed offline vault:', err));
+
         toast.success(`Welcome back, ${newUser.first_name}!`);
         if (shouldRedirect) {
             router.push('/'); // Redirect to dashboard
         }
     };
 
-    const register = async (data: any) => {
-        // Just a helper wrapper, primarily useful if we want to auto-login here
-        // But for now, just proxy apiRequest
-        // Note to future self: Move API call here if consistent register logic is needed
-        // For now, allow direct API call or use apiRequest directly in component
-        // Actually, let's implement the full flow for consistency
-        throw new Error("Use apiRequest directly for now or implement full register logic here");
+    const loginOffline = (offlineUser: User, offlineToken?: string, shouldRedirect = true) => {
+        console.log('[AuthContext] Offline login for:', offlineUser.username || offlineUser.email);
+        const userObj: User = {
+            ...offlineUser,
+            is_offline: true,
+        };
+        setUser(userObj);
+        if (offlineToken) {
+            setToken(offlineToken);
+            localStorage.setItem('auth_token', offlineToken);
+        }
+        localStorage.setItem('auth_user', JSON.stringify(userObj));
+        toast.success(`Offline access unlocked for ${offlineUser.first_name || offlineUser.username}!`);
+        if (shouldRedirect) {
+            router.push('/');
+        }
     };
 
-    // We'll keep register flexible for now as implemented in page
+    const register = async (data: any) => {
+        throw new Error("Use apiRequest directly for now or implement full register logic here");
+    };
 
     const fetchProfile = async () => {
         try {
@@ -125,7 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, token, login, register: async () => { }, logout, isLoading, fetchProfile }}>
+        <AuthContext.Provider value={{ user, token, login, loginOffline, register: async () => { }, logout, isLoading, fetchProfile }}>
             {children}
         </AuthContext.Provider>
     );
@@ -138,4 +163,5 @@ export function useAuth() {
     }
     return context;
 }
+
 

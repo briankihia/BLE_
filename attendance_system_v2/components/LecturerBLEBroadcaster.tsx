@@ -1,46 +1,62 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import useWebSocket, { ReadyState } from 'react-use-websocket';
 import { getSocketUrl, apiRequest, endpoints } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { BluetoothLowEnergy } from '@capgo/capacitor-bluetooth-low-energy';
-import { Bluetooth, X } from 'lucide-react';
+import { generateRollingTOTPToken, getOfflineAttendanceRecords, OfflineAttendanceRecord } from '@/lib/offlineBLE';
+import { Bluetooth, X, Users, WifiOff, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 
 interface LecturerBLEBroadcasterProps {
-    sessionId: number;
+    sessionId: number | string;
+    sessionSeed?: string;
+    isOffline?: boolean;
     onClose: () => void;
 }
 
-export default function LecturerBLEBroadcaster({ sessionId, onClose }: LecturerBLEBroadcasterProps) {
+export default function LecturerBLEBroadcaster({
+    sessionId,
+    sessionSeed,
+    isOffline = false,
+    onClose,
+}: LecturerBLEBroadcasterProps) {
     const { token } = useAuth();
     const effectiveToken = token || (typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null);
     const [qrPayload, setQrPayload] = useState<string>('');
     const [isBroadcasting, setIsBroadcasting] = useState(false);
     const [timeLeft, setTimeLeft] = useState(30);
     const [isInitialized, setIsInitialized] = useState(false);
+    const [offlineRecords, setOfflineRecords] = useState<OfflineAttendanceRecord[]>([]);
 
-    const socketUrl = (sessionId && effectiveToken)
-        ? getSocketUrl(`/ws/lecturer/session/${sessionId}/?token=${encodeURIComponent(effectiveToken)}`)
+    const isNumericSession = typeof sessionId === 'number' || (!isNaN(Number(sessionId)) && !String(sessionId).startsWith('OFFLINE_'));
+    const numericSessionId = isNumericSession ? Number(sessionId) : null;
+
+    const socketUrl = (!isOffline && numericSessionId && effectiveToken)
+        ? getSocketUrl(`/ws/lecturer/session/${numericSessionId}/?token=${encodeURIComponent(effectiveToken)}`)
         : null;
 
     const { lastMessage, readyState } = useWebSocket(socketUrl, {
-        shouldReconnect: () => true,
-        reconnectAttempts: 15,
-        reconnectInterval: 2000,
+        shouldReconnect: () => !isOffline,
+        reconnectAttempts: 5,
+        reconnectInterval: 3000,
     });
+
+    const isOfflineActive = isOffline || readyState === ReadyState.CLOSED || !socketUrl;
 
     const logToServer = async (level: string, message: string) => {
         console.log(`[Lecturer BLE] [${level}] ${message}`);
-        try {
-            await apiRequest(endpoints.clientLog, {
-                method: 'POST',
-                body: JSON.stringify({ level, message })
-            });
-        } catch (e) {
-            console.error('Failed to send log to server:', e);
+        if (!isOfflineActive) {
+            try {
+                await apiRequest(endpoints.clientLog, {
+                    method: 'POST',
+                    body: JSON.stringify({ level, message })
+                });
+            } catch {
+                // Ignore log transport failure
+            }
         }
     };
 
@@ -49,87 +65,38 @@ export default function LecturerBLEBroadcaster({ sessionId, onClose }: LecturerB
         try {
             await logToServer('INFO', 'Performing one-time BLE peripheral setup...');
             
-            // Request permissions for peripheral mode
-            await logToServer('INFO', 'Requesting BLE peripheral/advertising permissions...');
             const permissions = await BluetoothLowEnergy.requestPermissions();
-            await logToServer('INFO', `BLE permissions result: ${JSON.stringify(permissions)}`);
             if (permissions.bluetooth !== 'granted') {
                 toast.error('Bluetooth permissions are required to broadcast.');
-                await logToServer('WARNING', 'Bluetooth permissions NOT granted by user.');
                 return false;
             }
 
-            await logToServer('INFO', 'Initializing BLE in peripheral mode...');
             await BluetoothLowEnergy.initialize({ mode: 'peripheral' });
             
-            // Check if Bluetooth is on
             const isEnabled = await BluetoothLowEnergy.isEnabled();
-            await logToServer('INFO', `BLE radio enabled status: ${isEnabled.enabled}`);
             if (!isEnabled.enabled) {
                 toast.error('Please turn on Bluetooth to start broadcasting.');
-                await logToServer('WARNING', 'Bluetooth is disabled on the device.');
-                try {
-                    if (typeof (BluetoothLowEnergy as any).openBluetoothSettings === 'function') {
-                        await (BluetoothLowEnergy as any).openBluetoothSettings();
-                    }
-                } catch {
-                    // Ignore settings navigation failure
-                }
                 return false;
             }
 
             setIsInitialized(true);
-            await logToServer('INFO', 'One-time BLE peripheral setup completed successfully.');
             return true;
         } catch (e: any) {
-            await logToServer('ERROR', `One-time BLE setup failed: ${e.message}`);
+            console.error('[Lecturer BLE] One-time BLE setup failed:', e);
             return false;
         }
     };
 
-    // Handle WebSocket Messages
-    useEffect(() => {
-        if (lastMessage !== null) {
-            try {
-                const data = JSON.parse(lastMessage.data);
-                if (data.type === 'BLE_TOKEN_UPDATE') {
-                    logToServer('INFO', `WebSocket received BLE Token rotation: ${data.token}`);
-                    setQrPayload(data.token);
-                    setTimeLeft(30);
-                    broadcastToken(data.token);
-                }
-            } catch (e: any) {
-                console.error('Failed to parse WebSocket message', e);
-                logToServer('ERROR', `Failed to parse WebSocket message: ${e.message || String(e)}`);
-            }
-        }
-    }, [lastMessage]);
-
-    // Timer logic
-    useEffect(() => {
-        const timerId = setInterval(() => {
-            setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
-        }, 1000);
-        return () => clearInterval(timerId);
-    }, []);
-
     const broadcastToken = async (bleToken: string) => {
         try {
-            await logToServer('INFO', `Preparing BLE advertising for token: ${bleToken}`);
-
             let ready = isInitialized;
             if (!ready) {
                 ready = await setupBLE();
             }
-            if (!ready) {
-                await logToServer('WARNING', 'Cannot broadcast: BLE setup is not ready.');
-                return;
-            }
+            if (!ready) return;
 
-            await logToServer('INFO', 'Stopping previous BLE broadcast...');
             await stopBroadcast();
 
-            await logToServer('INFO', `Triggering startAdvertising with empty name (payload size optimization)...`);
             await BluetoothLowEnergy.startAdvertising({
                 name: '',
                 services: [bleToken],
@@ -137,43 +104,93 @@ export default function LecturerBLEBroadcaster({ sessionId, onClose }: LecturerB
             });
 
             setIsBroadcasting(true);
-            await logToServer('SUCCESS', `Physical BLE advertising active for service UUID: ${bleToken}`);
+            setQrPayload(bleToken);
+            console.log(`[Lecturer BLE] Active physical BLE advertising: ${bleToken}`);
         } catch (error: any) {
             console.error('Broadcast error:', error);
             setIsBroadcasting(false);
             toast.error('Failed to start BLE broadcast: ' + error.message);
-            await logToServer('ERROR', `Broadcasting failed at native level: ${error.message}`);
         }
     };
 
     const stopBroadcast = async () => {
         try {
             await BluetoothLowEnergy.stopAdvertising();
-            await logToServer('INFO', 'BLE advertising stopped.');
         } catch (error: any) {
             console.error('Failed to stop broadcast', error);
-            await logToServer('WARNING', `Failed to stop advertising: ${error.message}`);
         }
     };
 
+    // WebSocket Online Token Rotation
     useEffect(() => {
-        // Trigger one-time setup on mount
-        setupBLE();
+        if (!isOfflineActive && lastMessage !== null) {
+            try {
+                const data = JSON.parse(lastMessage.data);
+                if (data.type === 'BLE_TOKEN_UPDATE') {
+                    setQrPayload(data.token);
+                    setTimeLeft(30);
+                    broadcastToken(data.token);
+                }
+            } catch (e: any) {
+                console.error('Failed to parse WebSocket message', e);
+            }
+        }
+    }, [lastMessage, isOfflineActive]);
 
-        // Stop broadcast on unmount
+    // Offline Local TOTP Generation Loop
+    useEffect(() => {
+        if (!isOfflineActive) return;
+
+        const effectiveSeed = sessionSeed || String(sessionId);
+        
+        const rotateLocalToken = async () => {
+            const token = await generateRollingTOTPToken(effectiveSeed, 30);
+            setTimeLeft(30);
+            await broadcastToken(token);
+        };
+
+        rotateLocalToken();
+        const interval = setInterval(rotateLocalToken, 30000);
+
+        return () => clearInterval(interval);
+    }, [isOfflineActive, sessionSeed, sessionId]);
+
+    // Timer countdown
+    useEffect(() => {
+        const timerId = setInterval(() => {
+            setTimeLeft((prev) => (prev > 0 ? prev - 1 : 30));
+        }, 1000);
+        return () => clearInterval(timerId);
+    }, []);
+
+    // Refresh offline attendance records count
+    useEffect(() => {
+        const refreshOfflineList = async () => {
+            const recs = await getOfflineAttendanceRecords(String(sessionId));
+            setOfflineRecords(recs);
+        };
+        refreshOfflineList();
+        const interval = setInterval(refreshOfflineList, 4000);
+        return () => clearInterval(interval);
+    }, [sessionId]);
+
+    useEffect(() => {
+        setupBLE();
         return () => {
             stopBroadcast();
             setIsBroadcasting(false);
         };
     }, []);
 
-    const connectionStatus = {
-        [ReadyState.CONNECTING]: 'Connecting',
-        [ReadyState.OPEN]: 'Connected',
-        [ReadyState.CLOSING]: 'Closing',
-        [ReadyState.CLOSED]: 'Closed',
-        [ReadyState.UNINSTANTIATED]: 'Uninstantiated',
-    }[readyState];
+    const connectionStatus = isOfflineActive
+        ? 'Offline BLE Mode (TOTP Mesh)'
+        : {
+            [ReadyState.CONNECTING]: 'Connecting Cloud WS',
+            [ReadyState.OPEN]: 'Connected (Live WS)',
+            [ReadyState.CLOSING]: 'Closing',
+            [ReadyState.CLOSED]: 'Offline Mesh Active',
+            [ReadyState.UNINSTANTIATED]: 'Offline Standby',
+        }[readyState];
 
     return (
         <div className="flex flex-col items-center justify-center h-full w-full p-4 bg-zinc-950 text-white relative">
@@ -195,21 +212,35 @@ export default function LecturerBLEBroadcaster({ sessionId, onClose }: LecturerB
 
                 <div className="text-center space-y-1">
                     {isBroadcasting ? (
-                        <p className="text-[#5B6EF5] font-mono font-bold animate-pulse text-base tracking-wider">ZONE BROADCASTING</p>
+                        <p className="text-[#5B6EF5] font-mono font-bold animate-pulse text-base tracking-wider">
+                            {isOfflineActive ? 'OFFLINE ZONE BROADCASTING' : 'ZONE BROADCASTING'}
+                        </p>
                     ) : (
                         <p className="text-zinc-500 font-mono font-bold text-base tracking-wider">STANDBY</p>
                     )}
-                    <p className="text-[#8A8F99] text-xs">Session Signal Active — Attendees in range will automatically connect</p>
+                    <p className="text-[#8A8F99] text-xs">
+                        {isOfflineActive
+                            ? 'Local TOTP Signal Active — Nearby attendees can check in with zero internet'
+                            : 'Session Signal Active — Attendees in range will automatically connect'}
+                    </p>
                 </div>
+
+                {/* Offline Checked-in Attendees Counter */}
+                {offlineRecords.length > 0 && (
+                    <div className="flex items-center gap-2 bg-[#173F38]/50 border border-[#3ED6B8]/40 px-3 py-1.5 rounded-xl text-xs font-mono text-[#3ED6B8]">
+                        <Users size={14} />
+                        <span>{offlineRecords.length} Offline Check-ins Recorded</span>
+                    </div>
+                )}
 
                 {/* Connection Status & Timer pill */}
                 <div className="flex items-center justify-between text-xs text-[#8A8F99] font-mono bg-[#131519] border border-[#1C1F25] px-4 py-2 rounded-full w-full">
-                    <div className="flex items-center gap-2">
-                        <div className={`w-2 h-2 rounded-full ${readyState === ReadyState.OPEN ? 'bg-[#3ED6B8] shadow-[0_0_0_2px_#173F38]' : 'bg-[#E5484D]'}`} />
-                        <span className="capitalize">{connectionStatus}</span>
+                    <div className="flex items-center gap-2 truncate max-w-[170px]">
+                        <div className={`w-2 h-2 rounded-full shrink-0 ${isBroadcasting ? 'bg-[#3ED6B8] shadow-[0_0_0_2px_#173F38]' : 'bg-[#E5484D]'}`} />
+                        <span className="truncate">{connectionStatus}</span>
                     </div>
                     <div>
-                        <span>Sync in: {timeLeft}s</span>
+                        <span>Rotate: {timeLeft}s</span>
                     </div>
                 </div>
             </div>

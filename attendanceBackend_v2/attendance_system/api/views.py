@@ -2364,3 +2364,139 @@ class AdminDashboardLecturerUnitsView(APIView):
         return Response({"error": "Missing assignment identifier."}, status=status.HTTP_400_BAD_REQUEST)
 
 
+class OfflineBatchSyncView(APIView):
+    """
+    Endpoint for synchronizing offline-recorded lecture sessions and attendance receipts.
+    Allows lecturers and students to batch commit attendance tickets gathered without internet.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        tenant = get_tenant_context(request)
+        sessions_data = request.data.get('sessions', [])
+        records_data = request.data.get('records', [])
+
+        synced_sessions_count = 0
+        synced_records_count = 0
+        errors = []
+
+        # 1. Process Offline Sessions
+        session_id_map = {} # Maps offline session ID -> DB LectureSession instance
+        for s_data in sessions_data:
+            try:
+                offline_id = s_data.get('id')
+                course_code = s_data.get('courseCode', 'GEN-101')
+                course_name = s_data.get('courseName', 'General Course')
+                start_time_str = s_data.get('startTime')
+                
+                start_time = timezone.now()
+                if start_time_str:
+                    try:
+                        from dateutil.parser import parse
+                        start_time = parse(start_time_str)
+                    except Exception:
+                        pass
+
+                unit = None
+                unit_id = s_data.get('unitId')
+                if unit_id:
+                    unit = Unit.objects.filter(id=unit_id, tenant=tenant).first()
+                if not unit and course_code:
+                    unit = Unit.objects.filter(code__iexact=course_code, tenant=tenant).first()
+
+                session, created = LectureSession.objects.get_or_create(
+                    lecturer=request.user if request.user.role == 'LECTURER' else None,
+                    course_code=course_code,
+                    start_time=start_time,
+                    defaults={
+                        'tenant': tenant,
+                        'unit': unit,
+                        'course_name': course_name,
+                        'is_active': False
+                    }
+                )
+                if offline_id:
+                    session_id_map[offline_id] = session
+                synced_sessions_count += 1
+            except Exception as e:
+                errors.append(f"Session error ({s_data.get('id')}): {str(e)}")
+
+        # 2. Process Offline Attendance Records
+        for r_data in records_data:
+            try:
+                student_id = r_data.get('studentId')
+                student_code = r_data.get('studentCode')
+                method = r_data.get('verificationMethod', 'PIN')
+                ts_str = r_data.get('timestamp')
+                offline_session_id = r_data.get('sessionId')
+
+                record_ts = timezone.now()
+                if ts_str:
+                    try:
+                        from dateutil.parser import parse
+                        record_ts = parse(ts_str)
+                    except Exception:
+                        pass
+
+                # Resolve Student
+                student = None
+                if student_id and str(student_id).isdigit():
+                    student = User.objects.filter(id=int(student_id), tenant=tenant).first()
+                if not student and student_code:
+                    profile = CampusProfile.objects.filter(student_id__iexact=student_code, user__tenant=tenant).first()
+                    if profile:
+                        student = profile.user
+                    else:
+                        student = User.objects.filter(username__iexact=student_code, tenant=tenant).first()
+                if not student and request.user.role == 'STUDENT':
+                    student = request.user
+
+                if not student:
+                    errors.append(f"Could not resolve student for record ID: {r_data.get('id')}")
+                    continue
+
+                # Resolve Session
+                session = session_id_map.get(offline_session_id)
+                if not session:
+                    # Match most recent active or recent session for this tenant
+                    session = LectureSession.objects.filter(tenant=tenant).order_by('-start_time').first()
+
+                if not session:
+                    errors.append(f"No valid session found for student {student.username}")
+                    continue
+
+                # Upsert attendance record
+                att_record, created = AttendanceRecord.objects.get_or_create(
+                    student=student,
+                    session=session,
+                    defaults={
+                        'timestamp': record_ts,
+                        'status': 'Present',
+                        'lecturer_scanned': True,
+                        'biometric_verified': True,
+                        'verification_method': method,
+                        'last_seen_at': record_ts,
+                    }
+                )
+                if not created:
+                    att_record.lecturer_scanned = True
+                    att_record.biometric_verified = True
+                    att_record.verification_method = method
+                    att_record.status = 'Present'
+                    att_record.last_seen_at = record_ts
+                    att_record.save()
+
+                synced_records_count += 1
+            except Exception as e:
+                errors.append(f"Record error ({r_data.get('id')}): {str(e)}")
+
+        return Response({
+            "status": "SUCCESS",
+            "message": f"Successfully synced {synced_sessions_count} session(s) and {synced_records_count} attendance record(s).",
+            "synced_sessions": synced_sessions_count,
+            "synced_records": synced_records_count,
+            "errors": errors
+        }, status=status.HTTP_200_OK)
+
+
+

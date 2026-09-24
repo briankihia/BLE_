@@ -181,28 +181,37 @@ export default function StudentAttendance() {
             const deviceId = deviceInfo.identifier;
             const normalizedToken = detectedToken.toLowerCase();
 
-            const response = await apiRequest<any>(endpoints.attendanceHandshake, {
-                method: 'POST',
-                body: JSON.stringify({ token: normalizedToken, device_id: deviceId })
-            });
+            try {
+                const response = await apiRequest<any>(endpoints.attendanceHandshake, {
+                    method: 'POST',
+                    body: JSON.stringify({ token: normalizedToken, device_id: deviceId })
+                });
 
-            if (response.status === 'VERIFIED' || response.message?.includes('successful') || response.session_id) {
-                const targetSessionId = response.session_id;
-                setSessionId(targetSessionId);
+                if (response.status === 'VERIFIED' || response.message?.includes('successful') || response.session_id) {
+                    const targetSessionId = response.session_id;
+                    setSessionId(targetSessionId);
 
-                try {
-                    const status = await apiRequest<any>(endpoints.biometricStatus);
-                    setBiometricStatus(status);
-                } catch (e) {
-                    console.warn('[Student BLE] Biometric status fetch warning:', e);
+                    try {
+                        const status = await apiRequest<any>(endpoints.biometricStatus);
+                        setBiometricStatus(status);
+                    } catch (e) {
+                        console.warn('[Student BLE] Biometric status fetch warning:', e);
+                    }
+
+                    setVerificationStatus('READY_TO_VERIFY');
+                    toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Shift Beacon Detected! Please verify your identity.' : 'Class Detected! Please verify your identity.');
+                    return true;
                 }
-
+            } catch (netErr) {
+                console.warn('[Student BLE] Backend handshake unreachable, proceeding in offline mode:', netErr);
+                // Offline fallback: Accept valid token format and prompt for offline identity verification
+                setSessionId(normalizedToken as any);
                 setVerificationStatus('READY_TO_VERIFY');
-                toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Shift Beacon Detected! Please verify your identity.' : 'Class Detected! Please verify your identity.');
+                toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Beacon Detected (Offline Mode)! Please verify your identity.' : 'Class Beacon Detected (Offline Mode)! Please verify your identity.');
                 return true;
-            } else {
-                return false;
             }
+
+            return false;
         } catch (err: any) {
             console.error('Handshake failed', err);
             return false;
@@ -226,8 +235,17 @@ export default function StudentAttendance() {
                     setVerificationStatus('VERIFIED');
                     await logToServer('INFO', `Restored verified status for ongoing active session ${parsedId}. Bypassing registration scan.`);
                 } catch (error) {
-                    // Clear stale session details if inactive or failed
-                    console.log("[StudentAttendance] Persisted session is no longer active. Clearing state and scanning.", error);
+                    // Check if student has offline record stored
+                    try {
+                        const { getOfflineAttendanceRecords } = await import('@/lib/offlineBLE');
+                        const offlineRecs = await getOfflineAttendanceRecords(storedSessionId);
+                        if (offlineRecs.length > 0) {
+                            setSessionId(storedSessionId as any);
+                            setVerificationStatus('VERIFIED');
+                            return;
+                        }
+                    } catch {}
+                    console.log("[StudentAttendance] Stale or unverified session. Clearing state and scanning.", error);
                     localStorage.removeItem('student_verified_session_id');
                     await startNativeScan();
                 }

@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { User, Mail, Phone, LogOut, Settings, Camera, Fingerprint, CheckCircle } from 'lucide-react';
+import { User, Mail, Phone, LogOut, Settings, Camera, Fingerprint, CheckCircle, KeyRound, CloudUpload, RefreshCw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest, endpoints } from '@/lib/api';
 import FaceRegistration from './FaceRegistration';
+import OfflinePinModal from './OfflinePinModal';
 import { useTerminology } from '@/hooks/use-terminology';
+import { hasOfflineVault, getOfflineUserMetadata } from '@/lib/offlineAuth';
+import { syncOfflineData } from '@/lib/offlineSync';
+import { getOfflineAttendanceRecords, getOfflineSessions } from '@/lib/offlineBLE';
+import { toast } from 'sonner';
 
 interface ProfileData {
   name: string;
@@ -20,6 +25,11 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
   const { user, logout } = useAuth();
   const router = useRouter();
   const [isFaceRegOpen, setIsFaceRegOpen] = useState(false);
+  const [isPinModalOpen, setIsPinModalOpen] = useState(false);
+  const [hasPinConfigured, setHasPinConfigured] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isSyncing, setIsSyncing] = useState(false);
+
   const [biometricStatus, setBiometricStatus] = useState({
     has_face_registered: false,
     has_fingerprint_registered: false
@@ -27,7 +37,17 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
 
   useEffect(() => {
-    const fetchBiometricStatus = async () => {
+    const fetchStatus = async () => {
+      // Check offline vault status
+      const meta = await getOfflineUserMetadata();
+      setHasPinConfigured(!!meta?.hasPin);
+
+      // Check pending offline items
+      const recs = await getOfflineAttendanceRecords();
+      const sessions = await getOfflineSessions();
+      const unsynced = recs.filter(r => !r.synced).length + sessions.filter(s => !s.synced).length;
+      setPendingSyncCount(unsynced);
+
       if (userRole !== 'student') return;
 
       setIsLoadingStatus(true);
@@ -35,14 +55,31 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
         const status = await apiRequest<{ has_face_registered: boolean, has_fingerprint_registered: boolean }>(endpoints.biometricStatus);
         setBiometricStatus(status);
       } catch (error) {
-        console.error('Failed to fetch biometric status', error);
+        console.warn('Online biometric status unavailable (offline mode):', error);
       } finally {
         setIsLoadingStatus(false);
       }
     };
 
-    fetchBiometricStatus();
+    fetchStatus();
   }, [userRole]);
+
+  const handleManualSync = async () => {
+    setIsSyncing(true);
+    try {
+      const res = await syncOfflineData();
+      if (res.success) {
+        toast.success(`Synced ${res.syncedSessions} session(s) & ${res.syncedRecords} attendance record(s) to cloud.`);
+        setPendingSyncCount(0);
+      } else {
+        toast.error(res.errors[0] || 'Sync failed. Will retry automatically.');
+      }
+    } catch (e: any) {
+      toast.error('Sync failed: ' + e.message);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   if (!user) {
     return <div>Loading profile...</div>;
@@ -61,7 +98,7 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
     name: `${user.first_name} ${user.last_name}`,
     id: getRoleId(),
     email: user.email,
-    phone: '+254 712 345 678', // Placeholder
+    phone: '+254 712 345 678',
     department: user.profile_data?.department || 'General Department',
     field2: user.profile_data?.major || user.profile_data?.job_title || 'General Member',
     role: user.role,
@@ -90,6 +127,52 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
       <div className="p-5 space-y-3">
         <div className="font-mono text-[10px] text-[#4B505A] uppercase tracking-wider px-1">Security & Pass Credentials</div>
 
+        {/* Offline PIN Card (Method B) */}
+        <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
+          <div className={`w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center ${
+            hasPinConfigured 
+              ? 'bg-[#173F38] text-[#3ED6B8]' 
+              : 'bg-[#191C22] border border-[#24272E] text-[#8A8F99]'
+          }`}>
+            <KeyRound className="w-[18px] h-[18px]" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Offline PIN (Method B)</div>
+            <div className="text-[11.5px] text-[#4B505A] truncate">Salted PBKDF2 Vault Pass</div>
+          </div>
+          <button
+            onClick={() => setIsPinModalOpen(true)}
+            className={`text-[12px] font-medium px-3.5 py-1.5 rounded-lg transition-colors ${
+              hasPinConfigured
+                ? 'text-[#3ED6B8] bg-[#173F38]/40 border border-[#3ED6B8]/30 hover:bg-[#173F38]'
+                : 'text-[#5B6EF5] bg-[#2B3163] hover:bg-[#34397A] border border-[#34397A]'
+            }`}
+          >
+            {hasPinConfigured ? 'Change' : 'Set PIN'}
+          </button>
+        </div>
+
+        {/* Offline Data Sync Card */}
+        {pendingSyncCount > 0 && (
+          <div className="bg-[#191C22] border border-[#3ED6B8]/30 rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
+            <div className="w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center bg-[#173F38] text-[#3ED6B8]">
+              <CloudUpload className="w-[18px] h-[18px]" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[13.5px] font-medium text-[#F2F3EF]">Offline Data Sync</div>
+              <div className="text-[11.5px] text-[#3ED6B8] truncate">{pendingSyncCount} record(s) queued for sync</div>
+            </div>
+            <button
+              onClick={handleManualSync}
+              disabled={isSyncing}
+              className="text-[12px] font-medium text-black bg-[#3ED6B8] hover:bg-[#3ED6B8]/90 px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              {isSyncing && <RefreshCw size={12} className="animate-spin" />}
+              <span>{isSyncing ? 'Syncing' : 'Sync Now'}</span>
+            </button>
+          </div>
+        )}
+
         {/* Face Recognition Card */}
         <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
           <div className={`w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center ${
@@ -97,10 +180,7 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
               ? 'bg-[#173F38] text-[#3ED6B8]' 
               : 'bg-[#191C22] border border-[#24272E] text-[#8A8F99]'
           }`}>
-            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="7" width="18" height="14" rx="2" />
-              <path d="M8 7V5a4 4 0 018 0v2" />
-            </svg>
+            <Camera className="w-[18px] h-[18px]" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-[13.5px] font-medium text-[#F2F3EF]">Face Recognition</div>
@@ -126,10 +206,7 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
               ? 'bg-[#173F38] text-[#3ED6B8]' 
               : 'bg-[#191C22] border border-[#24272E] text-[#8A8F99]'
           }`}>
-            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 12l2 2 4-4" />
-              <circle cx="12" cy="12" r="9" />
-            </svg>
+            <Fingerprint className="w-[18px] h-[18px]" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-[13.5px] font-medium text-[#F2F3EF]">Touch / Fingerprint</div>
@@ -146,20 +223,6 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
               {isLoadingStatus ? '...' : 'Set up'}
             </button>
           )}
-        </div>
-
-        {/* Auto-Attendance Check-in Card */}
-        <div className="bg-[#131519] border border-[#1C1F25] rounded-[14px] p-4 flex items-center gap-3.5 shadow-sm">
-          <div className="w-[38px] h-[38px] rounded-[10px] flex-shrink-0 flex items-center justify-center bg-[#173F38] text-[#3ED6B8]">
-            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M6.5 6.5l11 11L12 22V2l5.5 5.5-11 11"/>
-            </svg>
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-[13.5px] font-medium text-[#F2F3EF]">Auto-Check In</div>
-            <div className="text-[11.5px] text-[#4B505A] truncate">Smart proximity detection</div>
-          </div>
-          <div className="font-mono text-[10px] text-[#3ED6B8] tracking-wider font-semibold">ACTIVE</div>
         </div>
 
         {/* Academic Details */}
@@ -206,6 +269,15 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
         onClose={() => setIsFaceRegOpen(false)}
         onSuccess={() => {
           setBiometricStatus(prev => ({ ...prev, has_face_registered: true }));
+        }}
+      />
+
+      {/* Offline PIN Setup Modal */}
+      <OfflinePinModal
+        isOpen={isPinModalOpen}
+        onClose={() => setIsPinModalOpen(false)}
+        onSuccess={() => {
+          setHasPinConfigured(true);
         }}
       />
     </div>
