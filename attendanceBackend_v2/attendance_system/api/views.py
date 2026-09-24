@@ -2400,9 +2400,10 @@ class OfflineBatchSyncView(APIView):
             try:
                 student_id = r_data.get('studentId')
                 student_code = r_data.get('studentCode')
-                method = r_data.get('verificationMethod', 'PIN')
+                method = r_data.get('verificationMethod', 'FINGERPRINT')
                 ts_str = r_data.get('timestamp')
-                offline_session_id = r_data.get('sessionId')
+                offline_session_id = str(r_data.get('sessionId', '')).strip()
+                detected_token = str(r_data.get('detectedToken', '')).strip()
 
                 record_ts = timezone.now()
                 if ts_str:
@@ -2415,13 +2416,13 @@ class OfflineBatchSyncView(APIView):
                 # Resolve Student
                 student = None
                 if student_id and str(student_id).isdigit():
-                    student = User.objects.filter(id=int(student_id), tenant=tenant).first()
+                    student = User.objects.filter(id=int(student_id)).first()
                 if not student and student_code:
-                    profile = CampusProfile.objects.filter(student_id__iexact=student_code, user__tenant=tenant).first()
+                    profile = CampusProfile.objects.filter(student_id__iexact=student_code).first()
                     if profile:
                         student = profile.user
                     else:
-                        student = User.objects.filter(username__iexact=student_code, tenant=tenant).first()
+                        student = User.objects.filter(username__iexact=student_code).first()
                 if not student and request.user.role == 'STUDENT':
                     student = request.user
 
@@ -2429,15 +2430,55 @@ class OfflineBatchSyncView(APIView):
                     errors.append(f"Could not resolve student for record ID: {r_data.get('id')}")
                     continue
 
-                # Resolve Session
-                session = session_id_map.get(offline_session_id)
-                if not session:
-                    # Match most recent active or recent session for this tenant
-                    session = LectureSession.objects.filter(tenant=tenant).order_by('-start_time').first()
+                student_tenant = getattr(student, 'tenant', None) or tenant
 
+                # Robust Multi-strategy Session Resolution:
+                session = None
+
+                # 1. From currently submitted sessions in batch
+                if offline_session_id and offline_session_id in session_id_map:
+                    session = session_id_map[offline_session_id]
+
+                # 2. From online BLE handshake token lookup
+                if not session and detected_token:
+                    handshake = BLEHandshake.objects.filter(token__iexact=detected_token).select_related('session').first()
+                    if handshake and handshake.session:
+                        session = handshake.session
+
+                # 3. Direct numeric ID lookup
+                if not session and offline_session_id and offline_session_id.isdigit():
+                    session = LectureSession.objects.filter(id=int(offline_session_id)).first()
+
+                # 4. Lookup from lecturer ID embedded in offline session name (e.g. OFFLINE_1711283921_L4)
+                if not session and offline_session_id and offline_session_id.startswith('OFFLINE_'):
+                    parts = offline_session_id.split('_')
+                    for part in parts:
+                        if part.startswith('L') and part[1:].isdigit():
+                            lecturer_user = User.objects.filter(id=int(part[1:])).first()
+                            if lecturer_user:
+                                session = LectureSession.objects.filter(lecturer=lecturer_user).order_by('-start_time').first()
+                                break
+
+                # 5. Match most recent active or recent session for this tenant
                 if not session:
-                    errors.append(f"No valid session found for student {student.username}")
-                    continue
+                    if student_tenant:
+                        session = LectureSession.objects.filter(tenant=student_tenant).order_by('-start_time').first()
+                    else:
+                        session = LectureSession.objects.order_by('-start_time').first()
+
+                # 6. Fallback placeholder session creation if none exists yet
+                if not session:
+                    default_lecturer = User.objects.filter(role='LECTURER').first() or request.user
+                    session = LectureSession.objects.create(
+                        tenant=student_tenant,
+                        lecturer=default_lecturer,
+                        course_code="OFFLINE-SYNC",
+                        course_name="Reconciled Offline Class",
+                        is_active=False,
+                        start_time=record_ts
+                    )
+                    if offline_session_id:
+                        session_id_map[offline_session_id] = session
 
                 # Upsert attendance record
                 att_record, created = AttendanceRecord.objects.get_or_create(

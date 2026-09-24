@@ -8,7 +8,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { toast } from 'sonner';
 import LecturerBLEBroadcaster from '@/components/LecturerBLEBroadcaster';
 import StatsDashboard from '@/components/StatsDashboard';
-import { Power, CheckCircle2, Search, UserCheck } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { Power, CheckCircle2, Search, UserCheck, WifiOff } from 'lucide-react';
 import { useTerminology } from '@/hooks/use-terminology';
 import {
     Dialog,
@@ -39,8 +40,10 @@ interface RosterStudent {
 }
 
 export default function LecturerSession() {
+    const { user } = useAuth();
     const terms = useTerminology();
-    const [sessionId, setSessionId] = useState<number | null>(null);
+    const [sessionId, setSessionId] = useState<number | string | null>(null);
+    const [sessionSeed, setSessionSeed] = useState<string | undefined>(undefined);
     const [courseCode, setCourseCode] = useState('');
     const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
     const [venue, setVenue] = useState('');
@@ -70,7 +73,7 @@ export default function LecturerSession() {
                     setCourseCode(data[0].code);
                 }
             } catch (err) {
-                console.error("Failed to load assigned units:", err);
+                console.warn("Assigned units unavailable (offline mode):", err);
             } finally {
                 setLoadingUnits(false);
             }
@@ -79,11 +82,13 @@ export default function LecturerSession() {
         fetchAssignedUnits();
 
         const storedId = localStorage.getItem('active_session_id');
+        const storedSeed = localStorage.getItem('active_session_seed');
         const storedCourse = localStorage.getItem('active_session_course');
         const storedVenue = localStorage.getItem('active_session_venue');
 
         if (storedId && storedCourse && storedVenue) {
-            setSessionId(parseInt(storedId));
+            setSessionId(storedId.startsWith('OFFLINE_') ? storedId : parseInt(storedId));
+            if (storedSeed) setSessionSeed(storedSeed);
             setCourseCode(storedCourse);
             setVenue(storedVenue);
             console.log(`[LecturerSession] Restored active session ${storedId} for course ${storedCourse}`);
@@ -140,12 +145,39 @@ export default function LecturerSession() {
                 });
 
                 setSessionId(response.id);
+                setSessionSeed(undefined);
                 localStorage.setItem('active_session_id', response.id.toString());
+                localStorage.removeItem('active_session_seed');
                 localStorage.setItem('active_session_course', courseCode);
                 localStorage.setItem('active_session_venue', venue.trim());
                 toast.success('Session started successfully!');
             } catch (error: any) {
-                toast.error(error.message || 'Failed to start session');
+                console.warn('[LecturerSession] Online session start failed, falling back to offline session creation:', error);
+                try {
+                    const { createOfflineSession } = await import('@/lib/offlineBLE');
+                    const lecturerId = user?.id || user?.username || 'LECTURER_1';
+                    const lecturerName = `${user?.first_name || ''} ${user?.last_name || ''}`.trim() || user?.username || 'Lecturer';
+                    const unitName = assignedUnits.find(u => u.id === selectedUnitId)?.name || courseCode;
+
+                    const offlineSess = await createOfflineSession({
+                        courseCode,
+                        courseName: unitName,
+                        lecturerId,
+                        lecturerName,
+                        unitId: selectedUnitId || undefined
+                    });
+
+                    setSessionId(offlineSess.id);
+                    setSessionSeed(offlineSess.sessionSeed);
+                    localStorage.setItem('active_session_id', offlineSess.id);
+                    localStorage.setItem('active_session_seed', offlineSess.sessionSeed);
+                    localStorage.setItem('active_session_course', courseCode);
+                    localStorage.setItem('active_session_venue', venue.trim());
+                    toast.success('Offline Attendance Zone Activated! Broadcaster running.');
+                } catch (offlineErr: any) {
+                    console.error('Failed to create offline session:', offlineErr);
+                    toast.error('Failed to start session: ' + (offlineErr.message || error.message));
+                }
             } finally {
                 setLoading(false);
             }
@@ -179,16 +211,25 @@ export default function LecturerSession() {
 
         setLoading(true);
         try {
-            await apiRequest(endpoints.endSession, {
-                method: 'POST',
-                body: JSON.stringify({ session_id: sessionId }),
-            });
-            toast.success('Session ended.');
+            const isOfflineSession = String(sessionId).startsWith('OFFLINE_');
+            if (isOfflineSession) {
+                const { endActiveOfflineSession } = await import('@/lib/offlineBLE');
+                await endActiveOfflineSession(String(sessionId));
+                toast.success('Offline session ended. Records will sync when online.');
+            } else {
+                await apiRequest(endpoints.endSession, {
+                    method: 'POST',
+                    body: JSON.stringify({ session_id: sessionId }),
+                });
+                toast.success('Session ended.');
+            }
             setSessionId(null);
+            setSessionSeed(undefined);
             setCourseCode('');
             setSelectedUnitId(null);
             setVenue('');
             localStorage.removeItem('active_session_id');
+            localStorage.removeItem('active_session_seed');
             localStorage.removeItem('active_session_course');
             localStorage.removeItem('active_session_venue');
         } catch (error: any) {
@@ -385,6 +426,8 @@ export default function LecturerSession() {
                     {isScannerOpen ? (
                         <LecturerBLEBroadcaster
                             sessionId={sessionId}
+                            sessionSeed={sessionSeed}
+                            isOffline={String(sessionId).startsWith('OFFLINE_')}
                             onClose={() => setIsScannerOpen(false)}
                         />
                     ) : (
@@ -397,9 +440,21 @@ export default function LecturerSession() {
                     )}
                 </div>
 
-                {/* Bottom Half: Stats with Absentee Tracking */}
+                {/* Bottom Half: Stats with Absentee Tracking / Offline Panel */}
                 <div className="flex-none md:flex-1 min-h-[400px] md:min-h-0 border-t">
-                    <StatsDashboard sessionId={sessionId} />
+                    {String(sessionId).startsWith('OFFLINE_') ? (
+                        <div className="p-8 flex flex-col items-center justify-center text-center space-y-3 h-full bg-[#131519]">
+                            <div className="w-14 h-14 rounded-2xl bg-[#173F38] text-[#3ED6B8] flex items-center justify-center border border-[#3ED6B8]/30 shadow-lg">
+                                <CheckCircle2 size={28} />
+                            </div>
+                            <h3 className="font-display font-semibold text-lg text-[#F2F3EF]">Offline Attendance Beacon Active</h3>
+                            <p className="text-xs text-[#8A8F99] max-w-sm leading-relaxed">
+                                Your phone is actively transmitting the offline TOTP attendance beacon. Students can check in with zero internet. Attendance will automatically sync and reconcile to your cloud records when connected.
+                            </p>
+                        </div>
+                    ) : (
+                        <StatsDashboard sessionId={typeof sessionId === 'number' ? sessionId : parseInt(String(sessionId))} />
+                    )}
                 </div>
             </div>
         );
