@@ -62,6 +62,44 @@ export default function LecturerSession() {
     const [rosterSearch, setRosterSearch] = useState('');
     const [loadingRoster, setLoadingRoster] = useState(false);
 
+    const [isSyncing, setIsSyncing] = useState(false);
+
+    // Reconcile session ID when offline session is synced to cloud
+    useEffect(() => {
+        const handleReconciled = (e: any) => {
+            const { oldId, newId } = e.detail || {};
+            if (oldId === sessionId || String(sessionId).startsWith('OFFLINE_')) {
+                setSessionId(newId);
+                setSessionSeed(undefined);
+                toast.success('Offline session reconciled with cloud records!');
+            }
+        };
+        window.addEventListener('session_reconciled', handleReconciled);
+        return () => window.removeEventListener('session_reconciled', handleReconciled);
+    }, [sessionId]);
+
+    const handleSyncCloud = async () => {
+        setIsSyncing(true);
+        try {
+            const { syncOfflineData } = await import('@/lib/offlineSync');
+            const res = await syncOfflineData();
+            if (res.success) {
+                toast.success(`Synced ${res.syncedSessions} session(s) and ${res.syncedRecords} records!`);
+                if (sessionId && res.sessionMapping && res.sessionMapping[String(sessionId)]) {
+                    const newId = res.sessionMapping[String(sessionId)];
+                    setSessionId(newId);
+                    setSessionSeed(undefined);
+                }
+            } else {
+                toast.error('Sync failed: ' + (res.errors?.[0] || 'Check network connection.'));
+            }
+        } catch (err: any) {
+            toast.error('Sync failed: ' + (err.message || 'Network error'));
+        } finally {
+            setIsSyncing(false);
+        }
+    };
+
     // Fetch assigned units for lecturer on mount
     useEffect(() => {
         const fetchAssignedUnits = async () => {
@@ -215,7 +253,13 @@ export default function LecturerSession() {
             if (isOfflineSession) {
                 const { endActiveOfflineSession } = await import('@/lib/offlineBLE');
                 await endActiveOfflineSession(String(sessionId));
-                toast.success('Offline session ended. Records will sync when online.');
+                try {
+                    const { syncOfflineData } = await import('@/lib/offlineSync');
+                    await syncOfflineData();
+                } catch (syncErr) {
+                    console.warn('Auto-sync on endSession warning:', syncErr);
+                }
+                toast.success('Offline session ended and saved.');
             } else {
                 await apiRequest(endpoints.endSession, {
                     method: 'POST',
@@ -411,6 +455,17 @@ export default function LecturerSession() {
                             </DialogContent>
                         </Dialog>
 
+                        {String(sessionId).startsWith('OFFLINE_') && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-1 sm:flex-initial text-xs h-9 bg-primary/10 hover:bg-primary/20 text-primary border-primary/30"
+                                onClick={handleSyncCloud}
+                                disabled={isSyncing}
+                            >
+                                {isSyncing ? 'Syncing...' : 'Sync to Cloud'}
+                            </Button>
+                        )}
                         <Button variant="outline" size="sm" className="flex-1 sm:flex-initial text-xs h-9" onClick={() => setIsScannerOpen(true)}>
                             {terms.broadcastTokenBtn}
                         </Button>
@@ -443,14 +498,33 @@ export default function LecturerSession() {
                 {/* Bottom Half: Stats with Absentee Tracking / Offline Panel */}
                 <div className="flex-none md:flex-1 min-h-[400px] md:min-h-0 border-t">
                     {String(sessionId).startsWith('OFFLINE_') ? (
-                        <div className="p-8 flex flex-col items-center justify-center text-center space-y-3 h-full bg-[#131519]">
-                            <div className="w-14 h-14 rounded-2xl bg-[#173F38] text-[#3ED6B8] flex items-center justify-center border border-[#3ED6B8]/30 shadow-lg">
+                        <div className="p-8 flex flex-col items-center justify-center text-center space-y-4 h-full bg-[#131519]">
+                            <div className="w-14 h-14 rounded-2xl bg-[#173F38] text-[#3ED6B8] flex items-center justify-center border border-[#3ED6B8]/30 shadow-lg animate-pulse">
                                 <CheckCircle2 size={28} />
                             </div>
-                            <h3 className="font-display font-semibold text-lg text-[#F2F3EF]">Offline Attendance Beacon Active</h3>
-                            <p className="text-xs text-[#8A8F99] max-w-sm leading-relaxed">
-                                Your phone is actively transmitting the offline TOTP attendance beacon. Students can check in with zero internet. Attendance will automatically sync and reconcile to your cloud records when connected.
-                            </p>
+                            <div className="space-y-1">
+                                <h3 className="font-display font-semibold text-lg text-[#F2F3EF]">Offline Attendance Beacon Active</h3>
+                                <p className="text-xs text-[#8A8F99] max-w-sm leading-relaxed">
+                                    Your phone is transmitting secure TOTP attendance beacons. Students can check in with zero internet. Once online, sync below to reconcile records and view registered attendees.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                                <Button
+                                    onClick={handleSyncCloud}
+                                    disabled={isSyncing}
+                                    className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold px-5 h-9 shadow-md"
+                                >
+                                    {isSyncing ? 'Reconciling with Cloud...' : 'Sync & View Registered Students'}
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    onClick={endSession}
+                                    disabled={loading}
+                                    className="text-xs border-destructive/40 text-destructive hover:bg-destructive/10 h-9"
+                                >
+                                    End Session
+                                </Button>
+                            </div>
                         </div>
                     ) : (
                         <StatsDashboard sessionId={typeof sessionId === 'number' ? sessionId : parseInt(String(sessionId))} />
