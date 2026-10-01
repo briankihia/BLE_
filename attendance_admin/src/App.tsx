@@ -50,6 +50,7 @@ export const App: React.FC = () => {
       setIsAuthenticated(false);
       setUser(null);
       localStorage.removeItem('admin_token');
+      localStorage.removeItem('admin_refresh');
       localStorage.removeItem('admin_user');
       localStorage.removeItem('admin_tenant');
     };
@@ -57,8 +58,11 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('admin-auth-failed', handleAuthFailed);
   }, []);
 
-  const handleLoginSuccess = (token: string, userProfile: any, tenant: string) => {
+  const handleLoginSuccess = (token: string, refreshToken: string, userProfile: any, tenant: string) => {
     localStorage.setItem('admin_token', token);
+    if (refreshToken) {
+      localStorage.setItem('admin_refresh', refreshToken);
+    }
     localStorage.setItem('admin_user', JSON.stringify(userProfile));
     localStorage.setItem('admin_tenant', tenant);
     setUser(userProfile);
@@ -67,6 +71,7 @@ export const App: React.FC = () => {
 
   const handleLogout = () => {
     localStorage.removeItem('admin_token');
+    localStorage.removeItem('admin_refresh');
     localStorage.removeItem('admin_user');
     localStorage.removeItem('admin_tenant');
     setUser(null);

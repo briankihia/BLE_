@@ -9,27 +9,103 @@ const getApiBase = () => {
 
 export const API_BASE = getApiBase();
 
-async function fetchJson<T>(endpoint: string, fallback: T): Promise<T> {
-  try {
-    const token = localStorage.getItem('admin_token');
+let adminRefreshPromise: Promise<string | null> | null = null;
+
+export async function refreshAdminToken(): Promise<string | null> {
+  const refreshToken = localStorage.getItem('admin_refresh');
+  if (!refreshToken) return null;
+
+  if (adminRefreshPromise) {
+    return adminRefreshPromise;
+  }
+
+  adminRefreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/refresh/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refresh: refreshToken }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Refresh failed with status ${res.status}`);
+      }
+
+      const data = await res.json();
+      if (data.access) {
+        localStorage.setItem('admin_token', data.access);
+        if (data.refresh) {
+          localStorage.setItem('admin_refresh', data.refresh);
+        }
+        return data.access as string;
+      }
+      return null;
+    } catch (err) {
+      console.warn('[Admin API] Refresh token invalid or expired:', err);
+      localStorage.removeItem('admin_token');
+      localStorage.removeItem('admin_refresh');
+      localStorage.removeItem('admin_user');
+      window.dispatchEvent(new Event('admin-auth-failed'));
+      return null;
+    } finally {
+      adminRefreshPromise = null;
+    }
+  })();
+
+  return adminRefreshPromise;
+}
+
+export async function adminFetch(endpoint: string, options: RequestInit = {}): Promise<Response> {
+  const getHeaders = (token?: string | null) => {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      ...(options.headers as Record<string, string> || {}),
     };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+    const t = token || localStorage.getItem('admin_token');
+    if (t) {
+      headers['Authorization'] = `Bearer ${t}`;
     }
     const tenant = localStorage.getItem('admin_tenant');
     if (tenant) {
       headers['X-Tenant'] = tenant;
     }
-    const res = await fetch(`${API_BASE}${endpoint}`, {
-      headers
-    });
-    if (res.status === 401 || res.status === 403) {
+    return headers;
+  };
+
+  let res = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers: getHeaders(),
+  });
+
+  // If 401 Unauthorized, attempt auto-refresh and retry once
+  if (res.status === 401 && endpoint !== '/api/auth/login/' && endpoint !== '/api/auth/refresh/') {
+    console.log(`[Admin API] 401 on ${endpoint}. Attempting automatic token refresh...`);
+    const newToken = await refreshAdminToken();
+    if (newToken) {
+      res = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        headers: getHeaders(newToken),
+      });
+    } else {
       localStorage.removeItem('admin_token');
+      localStorage.removeItem('admin_refresh');
       localStorage.removeItem('admin_user');
       window.dispatchEvent(new Event('admin-auth-failed'));
-      throw new Error('Unauthorized');
+      throw new Error('Session expired. Please log in again.');
+    }
+  }
+
+  return res;
+}
+
+async function fetchJson<T>(endpoint: string, fallback: T): Promise<T> {
+  try {
+    const res = await adminFetch(endpoint);
+    if (res.status === 403) {
+      console.warn(`[Admin API] 403 Forbidden for ${endpoint} - insufficient permissions`);
+      return fallback;
     }
     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     return await res.json() as T;
@@ -110,16 +186,8 @@ export async function createTenant(
   adminEmail: string,
   adminPassword: string
 ): Promise<TenantData> {
-  const token = localStorage.getItem('admin_token');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  const res = await fetch(`${API_BASE}/api/admin/tenants/`, {
+  const res = await adminFetch('/api/admin/tenants/', {
     method: 'POST',
-    headers,
     body: JSON.stringify({ 
       name, 
       subdomain, 
@@ -128,16 +196,9 @@ export async function createTenant(
       admin_password: adminPassword 
     })
   });
-  if (res.status === 401 || res.status === 403) {
-    localStorage.removeItem('admin_token');
-    localStorage.removeItem('admin_user');
-    localStorage.removeItem('admin_tenant');
-    window.dispatchEvent(new Event('admin-auth-failed'));
-    throw new Error('Unauthorized');
-  }
   if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.error || `HTTP error! status: ${res.status}`);
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || errorData.detail || `HTTP error! status: ${res.status}`);
   }
   return await res.json() as TenantData;
 }
@@ -176,123 +237,47 @@ export async function getUsers(): Promise<UserRegistryData> {
 }
 
 export async function createUser(userData: Record<string, string>): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  const tenant = localStorage.getItem('admin_tenant');
-  if (tenant) {
-    headers['X-Tenant'] = tenant;
-  }
-  const res = await fetch(`${API_BASE}/api/admin/users/`, {
+  const res = await adminFetch('/api/admin/users/', {
     method: 'POST',
-    headers,
     body: JSON.stringify(userData)
   });
-  if (res.status === 401 || res.status === 403) {
-    localStorage.removeItem('admin_token');
-    localStorage.removeItem('admin_user');
-    localStorage.removeItem('admin_tenant');
-    window.dispatchEvent(new Event('admin-auth-failed'));
-    throw new Error('Unauthorized');
-  }
   if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.error || `HTTP error! status: ${res.status}`);
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || errorData.detail || `HTTP error! status: ${res.status}`);
   }
   return await res.json();
 }
 
 export async function resetDevice(username: string): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  const tenant = localStorage.getItem('admin_tenant');
-  if (tenant) {
-    headers['X-Tenant'] = tenant;
-  }
-  const res = await fetch(`${API_BASE}/api/admin/users/${username}/reset-device/`, {
-    method: 'POST',
-    headers
+  const res = await adminFetch(`/api/admin/users/${username}/reset-device/`, {
+    method: 'POST'
   });
-  if (res.status === 401 || res.status === 403) {
-    localStorage.removeItem('admin_token');
-    localStorage.removeItem('admin_user');
-    localStorage.removeItem('admin_tenant');
-    window.dispatchEvent(new Event('admin-auth-failed'));
-    throw new Error('Unauthorized');
-  }
   if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.error || `HTTP error! status: ${res.status}`);
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || errorData.detail || `HTTP error! status: ${res.status}`);
   }
   return await res.json();
 }
 
 export async function updateUser(username: string, userData: Record<string, string>): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  const tenant = localStorage.getItem('admin_tenant');
-  if (tenant) {
-    headers['X-Tenant'] = tenant;
-  }
-  const res = await fetch(`${API_BASE}/api/admin/users/${username}/`, {
+  const res = await adminFetch(`/api/admin/users/${username}/`, {
     method: 'PUT',
-    headers,
     body: JSON.stringify(userData)
   });
-  if (res.status === 401 || res.status === 403) {
-    localStorage.removeItem('admin_token');
-    localStorage.removeItem('admin_user');
-    localStorage.removeItem('admin_tenant');
-    window.dispatchEvent(new Event('admin-auth-failed'));
-    throw new Error('Unauthorized');
-  }
   if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.error || `HTTP error! status: ${res.status}`);
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || errorData.detail || `HTTP error! status: ${res.status}`);
   }
   return await res.json();
 }
 
 export async function deleteUser(username: string): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  const tenant = localStorage.getItem('admin_tenant');
-  if (tenant) {
-    headers['X-Tenant'] = tenant;
-  }
-  const res = await fetch(`${API_BASE}/api/admin/users/${username}/`, {
-    method: 'DELETE',
-    headers
+  const res = await adminFetch(`/api/admin/users/${username}/`, {
+    method: 'DELETE'
   });
-  if (res.status === 401 || res.status === 403) {
-    localStorage.removeItem('admin_token');
-    localStorage.removeItem('admin_user');
-    localStorage.removeItem('admin_tenant');
-    window.dispatchEvent(new Event('admin-auth-failed'));
-    throw new Error('Unauthorized');
-  }
   if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.error || `HTTP error! status: ${res.status}`);
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || errorData.detail || `HTTP error! status: ${res.status}`);
   }
   return await res.json();
 }
@@ -349,38 +334,24 @@ export async function getCourses(): Promise<CourseData[]> {
 }
 
 export async function createCourse(code: string, name: string, duration_years: number = 4): Promise<CourseData> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/courses/`, {
+  const res = await adminFetch('/api/admin/courses/', {
     method: 'POST',
-    headers,
     body: JSON.stringify({ code, name, duration_years })
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to create course');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to create course');
   }
   return await res.json();
 }
 
 export async function deleteCourse(id: number): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/courses/${id}/`, {
-    method: 'DELETE',
-    headers
+  const res = await adminFetch(`/api/admin/courses/${id}/`, {
+    method: 'DELETE'
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to delete course');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to delete course');
   }
   return await res.json();
 }
@@ -390,38 +361,24 @@ export async function getUnits(): Promise<UnitData[]> {
 }
 
 export async function createUnit(code: string, name: string, description: string = ''): Promise<UnitData> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/units/`, {
+  const res = await adminFetch('/api/admin/units/', {
     method: 'POST',
-    headers,
     body: JSON.stringify({ code, name, description })
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to create unit');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to create unit');
   }
   return await res.json();
 }
 
 export async function deleteUnit(id: number): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/units/${id}/`, {
-    method: 'DELETE',
-    headers
+  const res = await adminFetch(`/api/admin/units/${id}/`, {
+    method: 'DELETE'
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to delete unit');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to delete unit');
   }
   return await res.json();
 }
@@ -432,38 +389,24 @@ export async function getCurriculum(courseId?: number): Promise<CurriculumUnitDa
 }
 
 export async function addCurriculumUnit(course_id: number, unit_id: number, year_of_study: number, semester: number): Promise<CurriculumUnitData> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/curriculum/`, {
+  const res = await adminFetch('/api/admin/curriculum/', {
     method: 'POST',
-    headers,
     body: JSON.stringify({ course_id, unit_id, year_of_study, semester })
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to map unit into curriculum');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to map unit into curriculum');
   }
   return await res.json();
 }
 
 export async function removeCurriculumUnit(id: number): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/curriculum/?id=${id}`, {
-    method: 'DELETE',
-    headers
+  const res = await adminFetch(`/api/admin/curriculum/?id=${id}`, {
+    method: 'DELETE'
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to remove curriculum unit');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to remove curriculum unit');
   }
   return await res.json();
 }
@@ -476,15 +419,8 @@ export async function assignCohort(
   assign_all: boolean = false,
   cohort_name: string = ''
 ): Promise<{ message: string; assigned_count: number }> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/students/assign-cohort/`, {
+  const res = await adminFetch('/api/admin/students/assign-cohort/', {
     method: 'POST',
-    headers,
     body: JSON.stringify({
       course_id,
       year_of_study,
@@ -495,8 +431,8 @@ export async function assignCohort(
     })
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to assign cohort');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to assign cohort');
   }
   return await res.json();
 }
@@ -507,66 +443,34 @@ export async function getLecturerUnits(lecturerId?: number): Promise<LecturerUni
 }
 
 export async function assignLecturerUnits(lecturer_id: number, unit_ids: number[]): Promise<{ message: string }> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/lecturer-units/`, {
+  const res = await adminFetch('/api/admin/lecturer-units/', {
     method: 'POST',
-    headers,
     body: JSON.stringify({ lecturer_id, unit_ids })
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to allocate units to lecturer');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to allocate units to lecturer');
   }
   return await res.json();
 }
 
 export async function removeLecturerUnit(id: number): Promise<any> {
-  const token = localStorage.getItem('admin_token');
-  const tenant = localStorage.getItem('admin_tenant');
-  const headers: Record<string, string> = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (tenant) headers['X-Tenant'] = tenant;
-
-  const res = await fetch(`${API_BASE}/api/admin/lecturer-units/?id=${id}`, {
-    method: 'DELETE',
-    headers
+  const res = await adminFetch(`/api/admin/lecturer-units/?id=${id}`, {
+    method: 'DELETE'
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || 'Failed to remove lecturer unit assignment');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || err.detail || 'Failed to remove lecturer unit assignment');
   }
   return await res.json();
 }
 
 export async function askAI(query: string, currentSnapshot: any): Promise<string> {
   try {
-    const token = localStorage.getItem('admin_token');
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json'
-    };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-    const tenant = localStorage.getItem('admin_tenant');
-    if (tenant) {
-      headers['X-Tenant'] = tenant;
-    }
-    const res = await fetch(`${API_BASE}/api/admin/ask/`, {
+    const res = await adminFetch('/api/admin/ask/', {
       method: 'POST',
-      headers,
       body: JSON.stringify({ query, dataset: currentSnapshot })
     });
-    if (res.status === 401 || res.status === 403) {
-      localStorage.removeItem('admin_token');
-      localStorage.removeItem('admin_user');
-      window.dispatchEvent(new Event('admin-auth-failed'));
-      throw new Error('Unauthorized');
-    }
     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     const data = await res.json();
     return data.answer || data.content || '';

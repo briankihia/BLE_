@@ -3,7 +3,7 @@ import { API_BASE } from '../services/api';
 
 
 interface LoginProps {
-  onLoginSuccess: (token: string, user: any, tenant: string) => void;
+  onLoginSuccess: (token: string, refreshToken: string, user: any, tenant: string) => void;
 }
 
 export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
@@ -71,7 +71,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         throw new Error('Access denied. Administrator privileges required.');
       }
 
-      onLoginSuccess(tokens.access, profile, tenantSubdomain);
+      onLoginSuccess(tokens.access, tokens.refresh || '', profile, tenantSubdomain);
     } catch (err: any) {
       setError(err.message || 'An error occurred during authentication');
     } finally {

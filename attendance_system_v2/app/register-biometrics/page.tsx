@@ -80,10 +80,12 @@ export default function RegisterBiometrics() {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg text-sm text-blue-700 dark:text-blue-300">
+                    <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg text-sm text-blue-700 dark:text-blue-300 space-y-2">
                         <p>
-                            Please ensure you are on the device you intend to use for class attendance.
-                            We will use your device's fingerprint or face scanner.
+                            Please ensure you are on your primary device. This action links your account exclusively to this phone.
+                        </p>
+                        <p className="text-xs text-blue-600/80 dark:text-blue-400/80">
+                            Note: Once registered, you cannot register another device without your Lecturer or Administrator resetting your device binding.
                         </p>
                     </div>
 
