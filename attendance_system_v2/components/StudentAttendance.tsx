@@ -321,7 +321,7 @@ export default function StudentAttendance() {
     };
 
     return (
-        <div className="w-full max-w-md mx-auto min-h-[calc(100vh-80px)] pb-24 flex flex-col justify-between">
+        <div className="w-full max-w-md mx-auto min-h-[calc(100dvh-80px)] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] flex flex-col justify-between">
             {/* Topbar */}
             <div className="flex items-center justify-between px-5 pt-6 pb-4">
                 <div className="flex items-center gap-2.5">

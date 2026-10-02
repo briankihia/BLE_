@@ -70,7 +70,7 @@ export default function StudentView() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 pb-24">
+    <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
       {/* Status Indicator */}
       <div className="mb-8 text-center">
         <div className="inline-flex items-center gap-2 px-4 py-2 bg-muted rounded-full text-sm">

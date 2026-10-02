@@ -196,7 +196,7 @@ export default function LecturerView() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground p-4 pb-24">
+    <div className="min-h-screen bg-background text-foreground p-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
       {/* Header */}
       <div className="mb-6 flex justify-between items-start">
         <div>

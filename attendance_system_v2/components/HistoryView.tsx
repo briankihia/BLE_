@@ -180,7 +180,7 @@ export default function HistoryView({
 
   if (view === 'detail' && selectedSession) {
     return (
-      <div className="min-h-screen bg-background text-foreground p-4 pb-24">
+      <div className="min-h-screen bg-background text-foreground p-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
         {/* Header */}
         <div className="mb-6">
           <Button variant="ghost" className="pl-0 hover:bg-transparent hover:text-primary mb-2" onClick={handleBack}>
@@ -313,7 +313,7 @@ export default function HistoryView({
   }
 
   return (
-    <div className="w-full max-w-md mx-auto min-h-[calc(100vh-80px)] pb-24 px-5 pt-6 text-[#F2F3EF]">
+    <div className="w-full max-w-md mx-auto min-h-[calc(100dvh-80px)] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] px-5 pt-6 text-[#F2F3EF]">
       {/* List View Header */}
       <div className="mb-6">
         <h1 className="font-display font-semibold text-2xl tracking-tight text-[#F2F3EF]">Attendance History</h1>
