@@ -47,14 +47,14 @@ class LecturerSessionConsumer(AsyncWebsocketConsumer):
         
         if self.user.is_anonymous or (str(self.user.role).upper() != 'LECTURER' and not self.user.is_superuser and not self.user.is_staff):
             print(f" [WS CONNECT REJECTED] User '{self.user}' (role: {getattr(self.user, 'role', None)}) not authorized for session {self.session_id}")
-            await self.close()
+            await self.close(code=4403)
             return
             
         # Verify ownership
         is_owner = await self.is_session_owner(self.session_id, self.user)
         if not is_owner and not self.user.is_superuser:
             print(f" [WS CONNECT REJECTED] Lecturer '{self.user.username}' is not owner of active session {self.session_id}")
-            await self.close()
+            await self.close(code=4403)
             return
 
         self.group_name = f"lecturer_session_{self.session_id}"
@@ -126,13 +126,13 @@ class DashboardConsumer(AsyncWebsocketConsumer):
         self.session_id = self.scope['url_route']['kwargs']['session_id']
         
         if self.user.is_anonymous or self.user.role != 'LECTURER':
-            await self.close()
+            await self.close(code=4403)
             return
             
         # Verify ownership
         is_owner = await self.is_session_owner(self.session_id, self.user)
         if not is_owner:
-            await self.close()
+            await self.close(code=4403)
             return
 
         self.group_name = f"dashboard_{self.session_id}"

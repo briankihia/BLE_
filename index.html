@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attenda | Zero-Touch Smart Attendance & Campus Intelligence</title>
+<meta name="description" content="Autonomous, fraud-proof campus presence verification. Eliminate proxy attendance and manual roll calls while protecting student privacy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+tailwind.config={theme:{extend:{colors:{white:'#f4f4f1',neutral:{50:'#eaeae6',100:'#e1e1dd',200:'#d6d6d1'}},fontFamily:{sans:['Inter','system-ui','sans-serif'],mono:['"JetBrains Mono"','monospace']}}}}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+body{background:#f4f4f1;color:#171717;overflow-x:hidden}
+.card{background:#f9f9f6;border:1px solid #d6d6d1;border-radius:12px}
+.card-dark{background:#111;border:1px solid #262626;border-radius:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;padding:.65rem 1.1rem;border-radius:8px;font-size:.875rem;font-weight:600;transition:.15s}
+.btn-primary{background:#0a0a0a;color:#fff}.btn-primary:hover{background:#262626}
+.btn-outline{background:transparent;color:#0a0a0a;border:1px solid #0a0a0a}.btn-outline:hover{background:#f5f5f5}
+.btn-invert{background:#f4f4f1;color:#0a0a0a}.btn-invert:hover{background:#dcdcd8}
+.btn-ghost-dark{color:#fff;border:1px solid #525252}.btn-ghost-dark:hover{background:#262626}
+.eyebrow{font-family:'JetBrains Mono',monospace;font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:#737373}
+.dark .eyebrow{color:#a3a3a3}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.scan-line{position:absolute;left:0;right:0;height:2px;background:#fff;animation:scan 2s ease-in-out infinite}
+@keyframes scan{0%{top:5%;opacity:0}20%,80%{opacity:1}100%{top:95%;opacity:0}}
+.pop{animation:pop .5s ease}@keyframes pop{from{background:#e1e1dd}to{background:transparent}}
+input[type=text],input[type=email]{background:#f9f9f6}
+input[type=range]{accent-color:#0a0a0a;width:100%}
+</style>
+</head>
+<body class="font-sans antialiased selection:bg-black selection:text-white">
+
+<!-- NAV -->
+<header class="sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-neutral-200">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+  <a href="#" class="flex items-center gap-2.5">
+   <span class="w-8 h-8 rounded-md bg-neutral-950 text-white flex items-center justify-center"><i data-lucide="shield-check" class="w-4 h-4"></i></span>
+   <span class="text-base font-bold tracking-tight">Attenda</span>
+  </a>
+  <nav class="hidden md:flex items-center gap-7 text-sm text-neutral-600">
+   <a href="#features" class="hover:text-black">Features</a>
+   <a href="#live-demo" class="hover:text-black">Live Demo</a>
+   <a href="#presence-section" class="hover:text-black">Presence Engine</a>
+   <a href="#analytics" class="hover:text-black">Analytics</a>
+   <a href="#roi-calculator" class="hover:text-black">ROI</a>
+   <a href="#security" class="hover:text-black">Comparison</a>
+  </nav>
+  <div class="flex items-center gap-2">
+   <button onclick="openModal('pilot')" class="btn btn-primary hidden sm:inline-flex !py-2">Schedule pilot</button>
+   <button onclick="toggleMobileMenu()" class="md:hidden p-2 rounded-md hover:bg-neutral-100" aria-label="Toggle navigation"><i id="mobile-menu-icon" data-lucide="menu" class="w-5 h-5"></i></button>
+  </div>
+ </div>
+ <div id="mobile-menu" class="hidden md:hidden border-t border-neutral-200 bg-white px-4 py-3 space-y-1 text-sm">
+  <a href="#features" onclick="toggleMobileMenu()" class="block px-3 py-2 rounded-md hover:bg-neutral-100">Features</a>
+  <a href="#live-demo" onclick="toggleMobileMenu()" class="block px-3 py-2 rounded-md hover:bg-neutral-100">Live demo</a>
+  <a href="#presence-section" onclick="toggleMobileMenu()" class="block px-3 py-2 rounded-md hover:bg-neutral-100">Presence engine</a>
+  <a href="#analytics" onclick="toggleMobileMenu()" class="block px-3 py-2 rounded-md hover:bg-neutral-100">Analytics</a>
+  <a href="#roi-calculator" onclick="toggleMobileMenu()" class="block px-3 py-2 rounded-md hover:bg-neutral-100">ROI calculator</a>
+  <a href="#security" onclick="toggleMobileMenu()" class="block px-3 py-2 rounded-md hover:bg-neutral-100">Comparison</a>
+  <button onclick="toggleMobileMenu();openModal('pilot')" class="btn btn-primary w-full mt-2">Schedule pilot</button>
+ </div>
+</header>
+
+<!-- HERO -->
+<section class="pt-20 pb-24 md:pt-28 md:pb-28 border-b border-neutral-200">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+  <p class="eyebrow mb-6">Zero-touch presence &bull; Privacy-first biometrics</p>
+  <h1 class="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight leading-[1.08] max-w-4xl mx-auto">Continuous attendance.<br><span class="text-neutral-400">No proxies. No roll calls.</span></h1>
+  <p class="mt-6 text-lg text-neutral-600 max-w-2xl mx-auto leading-relaxed">The presence platform for universities and enterprises. Replaces disruptive roll calls and forgeable sign-in sheets with ambient proximity verification and instant biometric confirmation.</p>
+  <div class="mt-10 flex flex-col sm:flex-row gap-3 justify-center">
+   <a href="#live-demo" class="btn btn-primary !px-6 !py-3"><i data-lucide="play" class="w-4 h-4"></i>Launch interactive demo</a>
+   <a href="#roi-calculator" class="btn btn-outline !px-6 !py-3"><i data-lucide="calculator" class="w-4 h-4"></i>Calculate savings</a>
+  </div>
+  <div class="mt-16 grid grid-cols-2 md:grid-cols-4 max-w-5xl mx-auto border border-neutral-200 rounded-xl divide-x divide-y md:divide-y-0 divide-neutral-200 overflow-hidden">
+   <div class="p-6"><div class="text-3xl font-bold font-mono">&lt;1.0s</div><div class="eyebrow mt-2">Verification speed</div></div>
+   <div class="p-6"><div class="text-3xl font-bold font-mono">0.00%</div><div class="eyebrow mt-2">Proxy fraud</div></div>
+   <div class="p-6"><div class="text-3xl font-bold font-mono">100%</div><div class="eyebrow mt-2">Continuous presence</div></div>
+   <div class="p-6"><div class="text-3xl font-bold font-mono">Zero</div><div class="eyebrow mt-2">Special hardware</div></div>
+  </div>
+ </div>
+</section>
+
+<!-- LIVE DEMO -->
+<section id="live-demo" class="py-24 bg-neutral-50 border-b border-neutral-200">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+  <div class="text-center max-w-3xl mx-auto mb-14">
+   <p class="eyebrow mb-3">Interactive sandbox</p>
+   <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight">See autonomous attendance in action</h2>
+   <p class="mt-4 text-neutral-600 text-lg">Switch between the lecturer console and the student check-in to experience room verification.</p>
+  </div>
+  <div class="card p-6 sm:p-8">
+   <div class="flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-neutral-200">
+    <div class="inline-flex p-1 rounded-lg bg-neutral-100 border border-neutral-200">
+     <button id="btn-mode-lecturer" onclick="switchSimulatorMode('lecturer')" class="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-semibold bg-neutral-950 text-white"><i data-lucide="monitor" class="w-4 h-4"></i>Lecturer console</button>
+     <button id="btn-mode-student" onclick="switchSimulatorMode('student')" class="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-semibold text-neutral-600 hover:text-black"><i data-lucide="smartphone" class="w-4 h-4"></i>Student check-in</button>
+    </div>
+    <div class="flex items-center gap-2 text-xs font-mono text-neutral-600">
+     <span class="px-3 py-1.5 rounded-md border border-neutral-200 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-neutral-950 animate-pulse"></span>Live sync</span>
+     <span class="hidden sm:inline-flex px-3 py-1.5 rounded-md border border-neutral-200 gap-2">Token <strong id="sim-token" class="text-black">SEC-92C1-E5</strong><span id="sim-timer" class="text-neutral-500">48s</span></span>
+    </div>
+   </div>
+
+   <div id="view-lecturer" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-4 space-y-6">
+     <div class="card p-5">
+      <div class="flex items-center justify-between mb-4"><h3 class="font-bold">Active lecture</h3><span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-neutral-950 text-white">AUTO-VERIFYING</span></div>
+      <div class="text-sm space-y-3">
+       <div><div class="eyebrow">Course</div><div class="font-semibold">Distributed Systems &amp; Cloud Architecture</div></div>
+       <div class="grid grid-cols-2 gap-3"><div><div class="eyebrow">Venue</div><div>Main Hall 4</div></div><div><div class="eyebrow">Roster</div><div>65 students</div></div></div>
+      </div>
+      <div class="mt-6 space-y-2">
+       <button id="btn-broadcast-toggle" onclick="toggleBroadcastSimulation()" class="btn btn-primary w-full"><span id="lbl-broadcast-btn">Pause auto-verification</span></button>
+       <button onclick="triggerSimulatedCheckin()" class="btn btn-outline w-full"><i data-lucide="user-plus" class="w-4 h-4"></i>Simulate student arrival</button>
+      </div>
+     </div>
+     <div class="card p-5">
+      <div class="flex justify-between eyebrow mb-3"><span>Verified presence</span><span id="sim-present-count" class="text-black font-bold">48 / 65</span></div>
+      <div class="w-full bg-neutral-200 rounded-full h-2 mb-3 overflow-hidden"><div id="sim-progress-bar" class="bg-neutral-950 h-2 rounded-full transition-all duration-500" style="width:73.8%"></div></div>
+      <div class="flex justify-between text-xs font-mono text-neutral-600"><span>Attendance <strong id="sim-percent-label" class="text-black">73.8%</strong></span><span>Quorum <strong class="text-black">achieved</strong></span></div>
+     </div>
+    </div>
+    <div class="lg:col-span-8 card p-5">
+     <div class="flex items-center justify-between pb-4 mb-4 border-b border-neutral-200"><h3 class="font-bold flex items-center gap-2"><i data-lucide="activity" class="w-4 h-4"></i>Live attendance stream</h3><span class="eyebrow">Cloud sync</span></div>
+     <div id="sim-student-list" class="space-y-2 max-h-[380px] overflow-y-auto pr-1"></div>
+    </div>
+   </div>
+
+   <div id="view-student" class="hidden grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+    <div class="lg:col-span-5 flex justify-center">
+     <div class="w-full max-w-[320px] rounded-[36px] p-3 bg-neutral-950 shadow-xl">
+      <div class="bg-white rounded-[26px] p-5 min-h-[440px] flex flex-col justify-between">
+       <div>
+        <div class="flex items-center gap-2.5 mb-4"><div class="w-8 h-8 rounded-full bg-neutral-950 text-white flex items-center justify-center font-bold text-xs">BK</div><div><div class="text-xs font-bold leading-none">Brian Kariuki</div><div class="text-[10px] text-neutral-500 font-mono">ID: 0482-2022</div></div></div>
+        <div class="p-3.5 rounded-lg border border-neutral-200 mb-4"><div class="flex justify-between text-[10px] font-mono text-neutral-500 mb-1"><span>CLASSROOM DETECTED</span><span class="text-black font-bold">Inside hall</span></div><div class="text-sm font-bold">Distributed Systems</div><div class="text-[11px] text-neutral-500">Dr. M. Mutua &bull; Hall 4</div></div>
+        <div class="h-36 rounded-lg bg-neutral-950 relative overflow-hidden flex items-center justify-center text-white">
+         <div id="student-scan-idle" class="flex flex-col items-center gap-2 text-neutral-400"><i data-lucide="fingerprint" class="w-10 h-10 text-white"></i><span class="text-xs font-mono text-center px-4">Tap below for biometric confirmation</span></div>
+         <div id="student-scan-active" class="hidden absolute inset-0 flex-col items-center justify-center bg-neutral-950"><div class="scan-line"></div><i data-lucide="scan-face" class="w-12 h-12"></i><span class="text-[11px] font-mono mt-2">Authenticating...</span></div>
+         <div id="student-scan-success" class="hidden absolute inset-0 flex-col items-center justify-center bg-neutral-950"><i data-lucide="check-circle-2" class="w-12 h-12"></i><span class="text-xs font-bold mt-1">Attendance verified</span><span class="text-[10px] font-mono text-neutral-400">Continuous presence: active</span></div>
+        </div>
+       </div>
+       <button id="btn-student-verify" onclick="simulateStudentCheckinAction()" class="btn btn-primary w-full mt-4 uppercase tracking-wider !text-xs">Confirm presence (1-tap)</button>
+      </div>
+     </div>
+    </div>
+    <div class="lg:col-span-7 space-y-5">
+     <p class="eyebrow">Triple-lock presence architecture</p>
+     <h3 class="text-2xl sm:text-3xl font-bold">How Attenda guarantees physical presence</h3>
+     <div class="space-y-3 text-sm text-neutral-600 leading-relaxed">
+      <div class="flex gap-4 p-4 card"><span class="w-8 h-8 shrink-0 rounded-md bg-neutral-950 text-white flex items-center justify-center font-bold">1</span><div><strong class="text-black">Room perimeter verification.</strong> Check-ins work only inside the lecture hall boundary. They can't be forwarded or activated from outside.</div></div>
+      <div class="flex gap-4 p-4 card"><span class="w-8 h-8 shrink-0 rounded-md bg-neutral-950 text-white flex items-center justify-center font-bold">2</span><div><strong class="text-black">Privacy-first biometrics.</strong> Device-native Touch ID / Face ID with encrypted validation. No raw photos or biometric files are stored.</div></div>
+      <div class="flex gap-4 p-4 card"><span class="w-8 h-8 shrink-0 rounded-md bg-neutral-950 text-white flex items-center justify-center font-bold">3</span><div><strong class="text-black">Continuous presence.</strong> Solves "sign in and walk out" by confirming presence throughout the session without interrupting the lecturer.</div></div>
+     </div>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- PRESENCE ENGINE (dark section) -->
+<section id="presence-section" class="py-24 bg-neutral-950 text-white">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-14 items-center dark">
+  <div class="flex flex-col items-center">
+   <div class="relative w-full max-w-[400px] aspect-square rounded-full border border-neutral-700 p-2 flex items-center justify-center">
+    <canvas id="radarCanvas" width="380" height="380" class="rounded-full bg-black max-w-full h-auto"></canvas>
+    <div class="absolute w-10 h-10 rounded-full bg-white text-black flex items-center justify-center"><i data-lucide="presentation" class="w-5 h-5"></i></div>
+   </div>
+   <div class="mt-6 flex flex-wrap justify-center gap-3">
+    <button onclick="simulateStudentLeaveRoom()" class="btn btn-ghost-dark !text-xs font-mono">Simulate student leaving early</button>
+    <button onclick="resetRadarNodes()" class="btn btn-invert !text-xs font-mono">Reset room</button>
+   </div>
+  </div>
+  <div class="space-y-6">
+   <p class="eyebrow">Smart classroom geofencing</p>
+   <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight">Zero manual roll calls. Complete lecture integrity.</h2>
+   <p class="text-neutral-300 text-lg leading-relaxed">Paper sheets and QR codes fail because they can be forged, copied, or triggered remotely. Attenda creates an encrypted in-room perimeter that verifies attendance automatically while lecturers focus on teaching.</p>
+   <div class="card-dark p-5 font-mono text-xs space-y-2">
+    <div class="flex justify-between border-b border-neutral-800 pb-2 text-neutral-400"><span>CLASSROOM STATUS</span><span id="radar-count" class="text-white">35 verified in hall</span></div>
+    <div class="flex justify-between"><span class="text-neutral-400">Perimeter</span><span>Encrypted &amp; active</span></div>
+    <div class="flex justify-between"><span class="text-neutral-400">Avg check-in time</span><span>0.8 seconds</span></div>
+    <div class="flex justify-between"><span class="text-neutral-400">Presence checks</span><span>100% automated</span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- FEATURES -->
+<section id="features" class="py-24 border-b border-neutral-200">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+  <div class="text-center max-w-3xl mx-auto mb-14">
+   <p class="eyebrow mb-3">Enterprise-grade platform</p>
+   <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight">Built for universities, schools &amp; enterprises</h2>
+   <p class="mt-4 text-neutral-600 text-lg">Frictionless for students, effortless for lecturers, and audit-ready for administrators.</p>
+  </div>
+  <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6" id="feature-grid"></div>
+ </div>
+</section>
+
+<!-- ANALYTICS -->
+<section id="analytics" class="py-24 bg-neutral-50 border-b border-neutral-200">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+  <div class="text-center max-w-3xl mx-auto mb-14">
+   <p class="eyebrow mb-3">Faculty &amp; dean intelligence</p>
+   <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight">Real-time attendance intelligence</h2>
+   <p class="mt-4 text-neutral-600 text-lg">Insight into engagement, hall utilization, and early absentee warnings.</p>
+  </div>
+  <div class="grid lg:grid-cols-12 gap-6 mb-6">
+   <div class="lg:col-span-8 card p-6">
+    <div class="flex items-center justify-between mb-6"><div><h3 class="font-bold">Semester attendance trajectory</h3><p class="text-xs text-neutral-500 font-mono">Dept. of Computing &amp; IT</p></div><span class="text-xs font-mono px-3 py-1 rounded-md border border-neutral-200">Avg 88.4%</span></div>
+    <div class="h-64 sm:h-72"><canvas id="chartTrend"></canvas></div>
+   </div>
+   <div class="lg:col-span-4 card p-6 flex flex-col justify-between">
+    <div><h3 class="font-bold mb-1">Verification modes</h3><p class="text-xs text-neutral-500 font-mono mb-4">Face vs fingerprint</p><div class="h-48"><canvas id="chartModalities"></canvas></div></div>
+    <div class="grid grid-cols-2 gap-2 text-center text-xs font-mono pt-4 border-t border-neutral-200"><div><div class="font-bold">72.4%</div><div class="text-neutral-500 text-[10px]">Face match</div></div><div><div class="font-bold">27.6%</div><div class="text-neutral-500 text-[10px]">Fingerprint</div></div></div>
+   </div>
+  </div>
+  <div class="card p-6">
+   <div class="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-neutral-200">
+    <div><h3 class="font-bold">At-risk attendance monitor (&lt; 75%)</h3><p class="text-xs text-neutral-500">Students at risk of exam disqualification under institutional policy</p></div>
+    <button class="btn btn-outline !text-xs !py-1.5">Export warning ledger</button>
+   </div>
+   <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+    <thead><tr class="eyebrow border-b border-neutral-200"><th class="pb-3 font-medium">Student</th><th class="pb-3 font-medium">Reg. ID</th><th class="pb-3 font-medium">Course</th><th class="pb-3 font-medium">Attended</th><th class="pb-3 font-medium">Rate</th><th class="pb-3 font-medium">Status</th></tr></thead>
+    <tbody class="divide-y divide-neutral-100 text-xs">
+     <tr><td class="py-3 font-medium text-sm">Kelvin Mwangi</td><td class="font-mono">BIT-0921/2022</td><td class="font-mono">ICS 2405</td><td class="font-mono">4 / 12</td><td><span class="px-2 py-0.5 rounded bg-neutral-950 text-white font-mono">33.3% Critical</span></td><td class="text-neutral-500">Notice dispatched</td></tr>
+     <tr><td class="py-3 font-medium text-sm">Faith Chebet</td><td class="font-mono">BIT-1104/2022</td><td class="font-mono">ICS 2405</td><td class="font-mono">7 / 12</td><td><span class="px-2 py-0.5 rounded border border-neutral-400 font-mono">58.3% Warning</span></td><td class="text-neutral-500">Advisory sent</td></tr>
+     <tr><td class="py-3 font-medium text-sm">David Ochieng</td><td class="font-mono">BIT-0743/2022</td><td class="font-mono">ICS 2405</td><td class="font-mono">8 / 12</td><td><span class="px-2 py-0.5 rounded border border-neutral-400 font-mono">66.6% Warning</span></td><td class="text-neutral-500">Faculty review</td></tr>
+    </tbody></table></div>
+  </div>
+ </div>
+</section>
+
+<!-- ROI -->
+<section id="roi-calculator" class="py-24 border-b border-neutral-200">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+  <div class="text-center max-w-3xl mx-auto mb-14">
+   <p class="eyebrow mb-3">Institution savings calculator</p>
+   <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight">Calculate your recovered teaching hours</h2>
+  </div>
+  <div class="grid lg:grid-cols-12 gap-6 max-w-5xl mx-auto items-stretch">
+   <div class="lg:col-span-7 card p-6 sm:p-8 space-y-7">
+    <div><div class="flex justify-between mb-2"><label class="text-sm font-semibold" for="roi-slider-students">Enrolled students</label><span id="roi-val-students" class="font-mono font-bold">5,000</span></div><input type="range" id="roi-slider-students" min="200" max="30000" step="100" value="5000" oninput="calculateROI()"></div>
+    <div><div class="flex justify-between mb-2"><label class="text-sm font-semibold" for="roi-slider-lectures">Weekly lecture sessions</label><span id="roi-val-lectures" class="font-mono font-bold">350</span></div><input type="range" id="roi-slider-lectures" min="50" max="2000" step="25" value="350" oninput="calculateROI()"></div>
+    <div><div class="flex justify-between mb-2"><label class="text-sm font-semibold" for="roi-slider-minutes">Roll call duration</label><span id="roi-val-minutes" class="font-mono font-bold">15 Mins / Lecture</span></div><input type="range" id="roi-slider-minutes" min="5" max="30" step="1" value="15" oninput="calculateROI()"></div>
+   </div>
+   <div class="lg:col-span-5 space-y-4">
+    <div class="p-6 rounded-xl bg-neutral-950 text-white text-center"><div class="eyebrow !text-neutral-400">Teaching hours recovered / semester</div><div id="roi-res-hours" class="text-4xl font-extrabold font-mono my-2">1,225 hrs</div><p id="roi-res-days" class="text-xs text-neutral-400 font-mono">Equivalent to 153.1 faculty teaching days</p></div>
+    <div class="card p-6 text-center"><div class="eyebrow">Estimated annual faculty value</div><div id="roi-res-savings" class="text-3xl font-extrabold font-mono my-2">KES 4,900,000</div><p class="text-xs text-neutral-500 font-mono">Based on KES 2,000/hr instructional cost, 2 semesters</p></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- COMPARISON -->
+<section id="security" class="py-24 bg-neutral-50 border-b border-neutral-200">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+  <div class="text-center max-w-3xl mx-auto mb-14">
+   <p class="eyebrow mb-3">Enterprise comparison</p>
+   <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight">Why institutions choose Attenda</h2>
+  </div>
+  <div class="card overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-left text-sm">
+   <thead class="bg-neutral-50 border-b border-neutral-200"><tr class="eyebrow"><th class="p-5 font-medium">Criteria</th><th class="p-5 font-medium">Paper sheet</th><th class="p-5 font-medium">Static QR</th><th class="p-5 font-medium !text-white bg-neutral-950">Attenda</th></tr></thead>
+   <tbody class="divide-y divide-neutral-100 text-neutral-600">
+    <tr><td class="p-5 font-medium text-black">Proxy resistance</td><td class="p-5">None (buddy signing)</td><td class="p-5">Low (shared on WhatsApp)</td><td class="p-5 font-semibold text-black bg-neutral-100">Room boundary + biometrics</td></tr>
+    <tr><td class="p-5 font-medium text-black">Continuous presence</td><td class="p-5">Impossible</td><td class="p-5">One-time check only</td><td class="p-5 font-semibold text-black bg-neutral-100">Continuous session presence</td></tr>
+    <tr><td class="p-5 font-medium text-black">Lecturer time lost</td><td class="p-5">10-20 min / lecture</td><td class="p-5">3-5 min setup</td><td class="p-5 font-semibold text-black bg-neutral-100">0 seconds</td></tr>
+    <tr><td class="p-5 font-medium text-black">Data entry &amp; filing</td><td class="p-5">Manual re-typing</td><td class="p-5">Semi-manual export</td><td class="p-5 font-semibold text-black bg-neutral-100">Live ERP / SIS sync</td></tr>
+    <tr><td class="p-5 font-medium text-black">Student privacy</td><td class="p-5">Names &amp; IDs exposed</td><td class="p-5">Variable</td><td class="p-5 font-semibold text-black bg-neutral-100">Encrypted, privacy-first</td></tr>
+   </tbody></table></div></div>
+ </div>
+</section>
+
+<!-- CTA -->
+<section class="py-24 bg-neutral-950 text-white text-center">
+ <div class="max-w-3xl mx-auto px-4">
+  <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">Transform campus attendance in under 48 hours</h2>
+  <p class="mt-4 text-neutral-300 text-lg">Works with standard smartphones. No proprietary hardware.</p>
+  <div class="mt-10 flex flex-col sm:flex-row gap-3 justify-center">
+   <button onclick="openModal('pilot')" class="btn btn-invert !px-6 !py-3"><i data-lucide="calendar" class="w-4 h-4"></i>Schedule 30-min pilot</button>
+   <button onclick="openModal('docs')" class="btn btn-ghost-dark !px-6 !py-3"><i data-lucide="file-text" class="w-4 h-4"></i>Request whitepaper</button>
+  </div>
+ </div>
+</section>
+
+<footer class="py-10 border-t border-neutral-200 text-xs text-neutral-500">
+ <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
+  <span class="font-bold text-black text-sm">Attenda</span>
+  <div class="flex gap-6"><a href="#features" class="hover:text-black">Capabilities</a><a href="#live-demo" class="hover:text-black">Demo</a><a href="#security" class="hover:text-black">Comparison</a><a href="javascript:void(0)" onclick="openModal('privacy')" class="hover:text-black">Privacy</a></div>
+  <span>&copy; <span id="copyright-year">2026</span> Attenda. All rights reserved.</span>
+ </div>
+</footer>
+
+<!-- MODAL -->
+<div id="lead-modal" class="fixed inset-0 z-50 bg-black/60 hidden items-center justify-center p-4" onclick="if(event.target===this)closeModal()">
+ <div class="bg-white max-w-lg w-full rounded-xl p-6 sm:p-8 relative shadow-2xl" role="dialog" aria-modal="true">
+  <button onclick="closeModal()" class="absolute top-4 right-4 p-1 text-neutral-500 hover:text-black" aria-label="Close"><i data-lucide="x" class="w-5 h-5"></i></button>
+  <h3 id="modal-title" class="text-xl font-bold">Schedule campus pilot</h3>
+  <p class="text-sm text-neutral-500 mb-5">A tailored live presentation for your academic faculty.</p>
+  <form id="lead-form" onsubmit="handleFormSubmit(event)" class="space-y-4">
+   <div><label class="block text-xs font-medium mb-1">Full name &amp; title</label><input type="text" required placeholder="Prof. Jane Doe, Dean of Faculty" class="w-full px-3 py-2.5 rounded-md border border-neutral-300 text-sm focus:border-black"></div>
+   <div><label class="block text-xs font-medium mb-1">Institutional email</label><input type="email" required placeholder="dean@university.ac.ke" class="w-full px-3 py-2.5 rounded-md border border-neutral-300 text-sm focus:border-black"></div>
+   <div><label class="block text-xs font-medium mb-1">University / organization</label><input type="text" required placeholder="Faculty of Science & Technology" class="w-full px-3 py-2.5 rounded-md border border-neutral-300 text-sm focus:border-black"></div>
+   <button type="submit" class="btn btn-primary w-full">Submit request</button>
+  </form>
+  <div id="lead-success" class="hidden text-center py-8">
+   <h3 class="text-lg font-semibold">Request received</h3>
+   <p class="mt-2 text-sm text-neutral-600">An academic solutions specialist will reach out within 4 business hours.</p>
+   <button onclick="closeModal()" class="btn btn-primary mt-6">Close</button>
+  </div>
+ </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-md bg-neutral-950 text-white text-sm shadow-lg"></div>
+
+<script>
+const FEATURES=[
+ ['shield-alert','Anti-proxy protection','Cryptographic tokens expire every 60 seconds. Screenshots, remote sign-ins, and forwarded codes are rejected automatically.'],
+ ['user-check','Privacy-first biometrics','No raw photographs or facial imagery are stored. The system computes encrypted hashes for zero-trust security.'],
+ ['clock','Continuous presence','Ensures students stay for the full lecture. If an attendee leaves early, logs reflect partial presence.'],
+ ['alert-triangle','At-risk student alerts','Alerts flag students falling below required thresholds (e.g. 75%), enabling early advisory intervention.'],
+ ['smartphone','Works on any smartphone','No fingerprint hardware or wall scanners. Runs on the iOS and Android phones students already own.'],
+ ['file-spreadsheet','Instant ERP & SIS export','One-click audit export (Excel, CSV, PDF) with integration into university management systems.']
+];
+document.getElementById('feature-grid').innerHTML=FEATURES.map(f=>`<div class="card p-7 hover:border-black transition-colors"><div class="w-10 h-10 rounded-md bg-neutral-950 text-white flex items-center justify-center mb-5"><i data-lucide="${f[0]}" class="w-5 h-5"></i></div><h3 class="text-lg font-bold mb-2">${f[1]}</h3><p class="text-sm text-neutral-600 leading-relaxed">${f[2]}</p></div>`).join('');
+
+document.addEventListener('DOMContentLoaded',()=>{
+ lucide.createIcons();initCharts();initPresenceRadar();calculateROI();populateInitialStudents();startTokenCountdown();
+ document.getElementById('copyright-year').textContent=new Date().getFullYear();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.remove('hidden');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.add('hidden'),3000)}
+
+/* SIMULATOR */
+let isBroadcasting=true,secondsRemaining=48,presentCount=48;const totalStudents=65;
+const simulatedStudents=[
+ {name:"Faith Wanjiru",reg:"ID: 0021-2022",time:"10:02:14 AM",distance:"Inside hall (2m)",method:"Biometric"},
+ {name:"Kevin Kiprop",reg:"ID: 0089-2022",time:"10:02:45 AM",distance:"Inside hall (4m)",method:"1-Touch"},
+ {name:"Mercy Achieng",reg:"ID: 0134-2022",time:"10:03:10 AM",distance:"Inside hall (1m)",method:"Biometric"},
+ {name:"Brian Kariuki",reg:"ID: 0482-2022",time:"10:03:40 AM",distance:"Inside hall (3m)",method:"1-Touch"},
+ {name:"Dennis Mutiso",reg:"ID: 0512-2022",time:"10:04:02 AM",distance:"Inside hall (5m)",method:"Biometric"},
+ {name:"Brenda Chepkemoi",reg:"ID: 0678-2022",time:"10:04:18 AM",distance:"Inside hall (2m)",method:"Biometric"}];
+function populateInitialStudents(){document.getElementById('sim-student-list').innerHTML='';simulatedStudents.forEach(s=>appendStudentRow(s,false))}
+function appendStudentRow(st,isNew=true){
+ const row=document.createElement('div');
+ row.className='p-3 rounded-lg border border-neutral-200 flex items-center justify-between gap-3 text-xs'+(isNew?' pop':'');
+ const ini=st.name.split(' ').map(n=>n[0]).join('');
+ row.innerHTML=`<div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full bg-neutral-950 text-white font-bold flex items-center justify-center shrink-0">${ini}</div><div><div class="font-semibold text-sm">${st.name}</div><div class="text-[10px] text-neutral-500 font-mono">${st.reg} &bull; ${st.distance}</div></div></div><div class="text-right"><div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border border-neutral-300"><i data-lucide="check" class="w-3 h-3"></i>${st.method}</div><div class="text-[10px] text-neutral-500 font-mono mt-0.5">${st.time}</div></div>`;
+ document.getElementById('sim-student-list').prepend(row);lucide.createIcons();
+}
+function switchSimulatorMode(mode){
+ const on="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-semibold bg-neutral-950 text-white";
+ const off="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-semibold text-neutral-600 hover:text-black";
+ const L=mode==='lecturer';
+ document.getElementById('btn-mode-lecturer').className=L?on:off;
+ document.getElementById('btn-mode-student').className=L?off:on;
+ document.getElementById('view-lecturer').classList.toggle('hidden',!L);
+ const sv=document.getElementById('view-student');sv.classList.toggle('hidden',L);sv.classList.toggle('grid',!L);
+}
+function toggleBroadcastSimulation(){
+ isBroadcasting=!isBroadcasting;
+ document.getElementById('lbl-broadcast-btn').textContent=isBroadcasting?'Pause auto-verification':'Resume auto-verification';
+ document.getElementById('btn-broadcast-toggle').className='btn w-full '+(isBroadcasting?'btn-primary':'btn-outline');
+}
+function triggerSimulatedCheckin(){
+ if(!isBroadcasting)return toast('Auto-verification is paused. Resume it first.');
+ if(presentCount>=totalStudents)return toast('All 65 enrolled students are already verified.');
+ presentCount++;
+ const names=["Alex Gicheru","Sharon Moraa","Collins Tanui","Esther Wambui","Victor Barasa"];
+ appendStudentRow({name:names[Math.floor(Math.random()*names.length)],reg:`ID: 0${Math.floor(100+Math.random()*800)}-2022`,
+  time:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}),
+  distance:`Inside hall (${Math.floor(2+Math.random()*5)}m)`,method:Math.random()>.4?'Biometric':'1-Touch'},true);
+ const p=((presentCount/totalStudents)*100).toFixed(1);
+ document.getElementById('sim-present-count').textContent=`${presentCount} / ${totalStudents}`;
+ document.getElementById('sim-progress-bar').style.width=p+'%';
+ document.getElementById('sim-percent-label').textContent=p+'%';
+}
+function simulateStudentCheckinAction(){
+ const idle=document.getElementById('student-scan-idle'),act=document.getElementById('student-scan-active'),ok=document.getElementById('student-scan-success'),btn=document.getElementById('btn-student-verify');
+ idle.classList.add('hidden');act.classList.remove('hidden');act.classList.add('flex');
+ btn.disabled=true;btn.textContent='Verifying presence & biometrics...';
+ setTimeout(()=>{
+  act.classList.add('hidden');act.classList.remove('flex');ok.classList.remove('hidden');ok.classList.add('flex');
+  btn.textContent='Attendance verified & logged';
+  setTimeout(()=>{ok.classList.add('hidden');ok.classList.remove('flex');idle.classList.remove('hidden');btn.disabled=false;btn.textContent='Confirm presence (1-tap)'},4000);
+ },1800);
+}
+function startTokenCountdown(){
+ setInterval(()=>{
+  secondsRemaining--;
+  if(secondsRemaining<=0){secondsRemaining=60;
+   document.getElementById('sim-token').textContent='SEC-'+Math.floor(Math.random()*65535).toString(16).toUpperCase().padStart(4,'0')+'-E5'}
+  document.getElementById('sim-timer').textContent=secondsRemaining+'s';
+ },1000);
+}
+
+/* PRESENCE RADAR */
+let radarCanvas,ctx,radarAngle=0,radarNodes=[];
+function initPresenceRadar(){radarCanvas=document.getElementById('radarCanvas');if(!radarCanvas)return;ctx=radarCanvas.getContext('2d');resetRadarNodes();requestAnimationFrame(renderPresenceRadar)}
+function resetRadarNodes(){
+ radarNodes=[];const c=radarCanvas.width/2,max=c-20;
+ for(let i=0;i<35;i++){const a=Math.random()*Math.PI*2,d=25+Math.random()*(max-30);radarNodes.push({x:c+Math.cos(a)*d,y:c+Math.sin(a)*d,active:true})}
+ updateRadarCount();
+}
+function updateRadarCount(){document.getElementById('radar-count').textContent=radarNodes.filter(n=>n.active).length+' verified in hall'}
+function simulateStudentLeaveRoom(){
+ const a=radarNodes.filter(n=>n.active);if(!a.length)return;
+ a[Math.floor(Math.random()*a.length)].active=false;updateRadarCount();
+ toast('Student left the classroom perimeter. Departure logged.');
+}
+function renderPresenceRadar(){
+ const w=radarCanvas.width,c=w/2,max=c-10;
+ ctx.clearRect(0,0,w,w);
+ ctx.strokeStyle='rgba(255,255,255,0.14)';ctx.lineWidth=1;
+ for(let r=40;r<=max;r+=45){ctx.beginPath();ctx.arc(c,c,r,0,Math.PI*2);ctx.stroke()}
+ ctx.beginPath();ctx.moveTo(c,10);ctx.lineTo(c,w-10);ctx.moveTo(10,c);ctx.lineTo(w-10,c);ctx.stroke();
+ radarAngle+=0.025;
+ if(ctx.createConicGradient){
+  const g=ctx.createConicGradient(radarAngle,c,c);
+  g.addColorStop(0,'rgba(255,255,255,0.3)');g.addColorStop(0.1,'rgba(255,255,255,0.05)');g.addColorStop(0.3,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(c,c,max,0,Math.PI*2);ctx.fill();
+ }
+ radarNodes.forEach(n=>{
+  ctx.beginPath();ctx.arc(n.x,n.y,n.active?3.5:4,0,Math.PI*2);
+  if(n.active){ctx.fillStyle='#fff';ctx.fill()}else{ctx.strokeStyle='#737373';ctx.lineWidth=1.5;ctx.stroke()}
+ });
+ requestAnimationFrame(renderPresenceRadar);
+}
+
+/* CHARTS */
+function initCharts(){
+ Chart.defaults.font.family="'JetBrains Mono', monospace";Chart.defaults.color='#737373';
+ new Chart(document.getElementById('chartTrend'),{type:'line',data:{labels:['Wk 1','Wk 2','Wk 3','Wk 4','Wk 5','Wk 6','Wk 7','Wk 8'],datasets:[
+  {label:'Attenda verification',data:[94.2,92.5,91.8,90.4,89.2,88.7,88.4,89.1],borderColor:'#0a0a0a',backgroundColor:'rgba(10,10,10,0.05)',fill:true,tension:.35,borderWidth:2.5},
+  {label:'Paper sign-in (historical)',data:[68,62.4,58.1,54.2,51,48.5,46.2,45],borderColor:'#a3a3a3',borderDash:[5,5],fill:false,tension:.35,borderWidth:2}]},
+  options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'top',labels:{boxWidth:12}}},scales:{y:{min:40,max:100,grid:{color:'#f0f0f0'}},x:{grid:{color:'#f0f0f0'}}}}});
+ new Chart(document.getElementById('chartModalities'),{type:'doughnut',data:{labels:['Face confirmation','1-touch fingerprint'],datasets:[{data:[72.4,27.6],backgroundColor:['#0a0a0a','#d4d4d4'],borderWidth:0}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},cutout:'72%'}});
+}
+
+/* ROI */
+function calculateROI(){
+ const s=+document.getElementById('roi-slider-students').value,l=+document.getElementById('roi-slider-lectures').value,m=+document.getElementById('roi-slider-minutes').value;
+ document.getElementById('roi-val-students').textContent=s.toLocaleString();
+ document.getElementById('roi-val-lectures').textContent=l.toLocaleString();
+ document.getElementById('roi-val-minutes').textContent=m+' Mins / Lecture';
+ const hrs=Math.round((l*14*m)/60);
+ document.getElementById('roi-res-hours').textContent=hrs.toLocaleString()+' hrs';
+ document.getElementById('roi-res-days').textContent=`Equivalent to ${(hrs/8).toFixed(1)} faculty teaching days`;
+ document.getElementById('roi-res-savings').textContent='KES '+(hrs*2*2000).toLocaleString();
+}
+
+/* MODAL */
+function openModal(type){
+ const t={pilot:'Schedule campus pilot',docs:'Request institutional whitepaper',privacy:'Privacy & zero-data-storage protocol'};
+ document.getElementById('modal-title').textContent=t[type]||'Request Attenda demo';
+ document.getElementById('lead-form').classList.remove('hidden');
+ document.getElementById('lead-success').classList.add('hidden');
+ const m=document.getElementById('lead-modal');m.classList.remove('hidden');m.classList.add('flex');
+}
+function closeModal(){const m=document.getElementById('lead-modal');m.classList.add('hidden');m.classList.remove('flex')}
+function handleFormSubmit(e){
+ e.preventDefault();e.target.reset();
+ document.getElementById('lead-form').classList.add('hidden');
+ document.getElementById('lead-success').classList.remove('hidden');
+}
+
+/* MOBILE MENU */
+let isMobileMenuOpen=false;
+function toggleMobileMenu(){
+ isMobileMenuOpen=!isMobileMenuOpen;
+ document.getElementById('mobile-menu').classList.toggle('hidden',!isMobileMenuOpen);
+ const old=document.getElementById('mobile-menu-icon');
+ const ni=document.createElement('i');ni.id='mobile-menu-icon';ni.setAttribute('data-lucide',isMobileMenuOpen?'x':'menu');ni.className='w-5 h-5';
+ old.replaceWith(ni);lucide.createIcons();
+}
+</script>
+</body>
+</html>

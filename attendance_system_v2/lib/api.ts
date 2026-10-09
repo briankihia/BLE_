@@ -24,22 +24,75 @@ export function getSocketUrl(endpoint: string): string {
   return `${protocol}://${host}${endpoint}`;
 }
 
+let refreshPromise: Promise<string | null> | null = null;
+
+export async function refreshAccessToken(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  const refreshToken = localStorage.getItem('auth_refresh');
+  if (!refreshToken) return null;
+
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  refreshPromise = (async () => {
+    try {
+      const baseUrl = getBaseUrlSync();
+      const res = await fetch(`${baseUrl}${endpoints.refresh}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
+        },
+        body: JSON.stringify({ refresh: refreshToken }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Refresh failed with status ${res.status}`);
+      }
+
+      const data = await res.json();
+      if (data.access) {
+        localStorage.setItem('auth_token', data.access);
+        if (data.refresh) {
+          localStorage.setItem('auth_refresh', data.refresh);
+        }
+        window.dispatchEvent(new CustomEvent('auth:token-refreshed', { detail: data.access }));
+        return data.access as string;
+      }
+      return null;
+    } catch (err) {
+      console.error('[API] Failed to refresh token:', err);
+      localStorage.removeItem('auth_token');
+      localStorage.removeItem('auth_refresh');
+      window.dispatchEvent(new CustomEvent('auth:logged-out'));
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
 export async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { token, headers, ...customConfig } = options;
 
+  const getHeaders = (authToken?: string | null) => ({
+    'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
+    ...(authToken
+      ? { Authorization: `Bearer ${authToken}` }
+      : (typeof window !== 'undefined' && localStorage.getItem('auth_token'))
+        ? { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
+        : {}
+    ),
+    ...headers,
+  });
+
   const config: RequestInit = {
     method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-      'ngrok-skip-browser-warning': 'true',
-      ...(token
-        ? { Authorization: `Bearer ${token}` }
-        : (typeof window !== 'undefined' && localStorage.getItem('auth_token'))
-          ? { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
-          : {}
-      ),
-      ...headers,
-    },
+    headers: getHeaders(token),
     ...customConfig,
   };
 
@@ -48,8 +101,23 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
   console.log(`[API] Requesting: ${url}`, config);
 
   try {
-    const response = await fetch(url, config);
+    let response = await fetch(url, config);
     console.log(`[API] Response Status: ${response.status}`);
+
+    // If 401 Unauthorized and not already an auth endpoint, attempt automatic token refresh
+    if (response.status === 401 && endpoint !== endpoints.login && endpoint !== endpoints.refresh && endpoint !== endpoints.register) {
+      console.log(`[API] 401 detected on ${endpoint}. Attempting automatic token refresh...`);
+      const newAccessToken = await refreshAccessToken();
+      if (newAccessToken) {
+        console.log(`[API] Token refresh succeeded. Retrying ${endpoint}...`);
+        const retryConfig: RequestInit = {
+          ...config,
+          headers: getHeaders(newAccessToken),
+        };
+        response = await fetch(url, retryConfig);
+        console.log(`[API] Retry Response Status: ${response.status}`);
+      }
+    }
 
     let data;
     const contentType = response.headers.get('content-type');
@@ -91,13 +159,13 @@ export const endpoints = {
   endSession: '/api/sessions/end/',
   scanStudent: '/api/attendance/scan/',
   verifyQR: '/api/qr/verify/',
-  getStats: (sessionId: number) => `/api/sessions/${sessionId}/stats/`,
-  sessionTokens: (sessionId: number) => `/api/sessions/${sessionId}/tokens/`,
+  getStats: (sessionId: number | string) => `/api/sessions/${sessionId}/stats/`,
+  sessionTokens: (sessionId: number | string) => `/api/sessions/${sessionId}/tokens/`,
   attendanceHandshake: '/api/attendance/handshake/',
   attendanceHeartbeat: '/api/attendance/heartbeat/',
   attendanceCheckout: '/api/attendance/checkout/',
   submitSignature: '/api/attendance/submit-signature/',
-  exportPDF: (sessionId: number) => `/api/sessions/${sessionId}/export-pdf/`,
+  exportPDF: (sessionId: number | string) => `/api/sessions/${sessionId}/export-pdf/`,
 
   // Student
   generateQR: '/api/qr/generate/',
@@ -114,9 +182,9 @@ export const endpoints = {
 
   // History & Academic
   lecturerAssignedUnits: '/api/lecturer/assigned-units/',
-  sessionRoster: (sessionId: number) => `/api/sessions/${sessionId}/roster/`,
+  sessionRoster: (sessionId: number | string) => `/api/sessions/${sessionId}/roster/`,
   lecturerSessions: '/api/lecturer/sessions/',
-  lecturerSessionDetails: (sessionId: number) => `/api/lecturer/sessions/${sessionId}/details/`,
+  lecturerSessionDetails: (sessionId: number | string) => `/api/lecturer/sessions/${sessionId}/details/`,
   studentHistory: '/api/student/history/',
   clientLog: '/api/client-log/',
 };

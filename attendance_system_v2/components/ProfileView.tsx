@@ -105,7 +105,7 @@ export default function ProfileView({ userRole }: { userRole: 'student' | 'lectu
   };
 
   return (
-    <div className="w-full max-w-md mx-auto min-h-[calc(100vh-80px)] pb-24 text-[#F2F3EF]">
+    <div className="w-full max-w-md mx-auto min-h-[calc(100dvh-80px)] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] text-[#F2F3EF]">
       {/* Profile Header */}
       <div className="pt-8 pb-6 px-6 text-center border-b border-[#1C1F25]">
         <div className="w-[66px] h-[66px] rounded-full mx-auto mb-3.5 bg-[#191C22] border border-[#24272E] flex items-center justify-center shadow-inner">

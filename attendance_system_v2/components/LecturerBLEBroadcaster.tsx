@@ -31,20 +31,39 @@ export default function LecturerBLEBroadcaster({
     const [isInitialized, setIsInitialized] = useState(false);
     const [offlineRecords, setOfflineRecords] = useState<OfflineAttendanceRecord[]>([]);
 
+    const [isUnauthorized, setIsUnauthorized] = useState(false);
+
     const isNumericSession = typeof sessionId === 'number' || (!isNaN(Number(sessionId)) && !String(sessionId).startsWith('OFFLINE_'));
     const numericSessionId = isNumericSession ? Number(sessionId) : null;
 
-    const socketUrl = (!isOffline && numericSessionId && effectiveToken)
+    const socketUrl = (!isOffline && numericSessionId && effectiveToken && !isUnauthorized)
         ? getSocketUrl(`/ws/lecturer/session/${numericSessionId}/?token=${encodeURIComponent(effectiveToken)}`)
         : null;
 
     const { lastMessage, readyState } = useWebSocket(socketUrl, {
-        shouldReconnect: () => !isOffline,
-        reconnectAttempts: 5,
-        reconnectInterval: 3000,
+        shouldReconnect: (closeEvent) => {
+            if (isOffline || isUnauthorized) return false;
+            // Never retry on explicit auth/permission rejection codes (4403, 1008, 4003)
+            if (closeEvent.code === 4403 || closeEvent.code === 1008 || closeEvent.code === 4003) {
+                return false;
+            }
+            return true;
+        },
+        reconnectAttempts: 3,
+        reconnectInterval: 4000,
+        onError: (event) => {
+            console.warn('[Lecturer BLE WS] Connection error:', event);
+        },
+        onClose: (event) => {
+            console.log(`[Lecturer BLE WS] Connection closed (code: ${event.code})`);
+            if (event.code === 4403 || event.code === 1008 || event.code === 4003) {
+                setIsUnauthorized(true);
+                toast.error('Session is not active or you do not have permission for this session.');
+            }
+        },
     });
 
-    const isOfflineActive = isOffline || readyState === ReadyState.CLOSED || !socketUrl;
+    const isOfflineActive = isOffline || isUnauthorized || readyState === ReadyState.CLOSED || !socketUrl;
 
     const logToServer = (level: string, message: string) => {
         console.log(`[Lecturer BLE] [${level}] ${message}`);

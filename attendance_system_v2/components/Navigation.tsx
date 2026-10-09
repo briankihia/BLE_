@@ -13,12 +13,12 @@ export default function Navigation({
   onTabChange,
 }: NavigationProps) {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 bg-[#0A0B0D]/95 backdrop-blur-md border-t border-[#1C1F25] z-50">
-      <div className="flex items-center justify-around max-w-md mx-auto py-3 px-2">
+    <nav className="fixed bottom-0 left-0 right-0 bg-[#0A0B0D]/95 backdrop-blur-md border-t border-[#1C1F25] z-50 pb-[env(safe-area-inset-bottom,0px)]">
+      <div className="flex items-center justify-around max-w-md mx-auto py-2.5 px-3">
         {/* Home */}
         <button
           onClick={() => onTabChange('home')}
-          className={`flex flex-col items-center gap-1.5 transition-colors ${
+          className={`flex flex-col items-center justify-center gap-1 min-w-[60px] py-1 px-2 rounded-lg transition-colors active:scale-95 ${
             activeTab === 'home' ? 'text-[#5B6EF5]' : 'text-[#4B505A] hover:text-[#8A8F99]'
           }`}
         >
@@ -32,7 +32,7 @@ export default function Navigation({
         {/* History */}
         <button
           onClick={() => onTabChange('history')}
-          className={`flex flex-col items-center gap-1.5 transition-colors ${
+          className={`flex flex-col items-center justify-center gap-1 min-w-[60px] py-1 px-2 rounded-lg transition-colors active:scale-95 ${
             activeTab === 'history' ? 'text-[#5B6EF5]' : 'text-[#4B505A] hover:text-[#8A8F99]'
           }`}
         >
@@ -46,7 +46,7 @@ export default function Navigation({
         {/* Profile */}
         <button
           onClick={() => onTabChange('profile')}
-          className={`flex flex-col items-center gap-1.5 transition-colors ${
+          className={`flex flex-col items-center justify-center gap-1 min-w-[60px] py-1 px-2 rounded-lg transition-colors active:scale-95 ${
             activeTab === 'profile' ? 'text-[#5B6EF5]' : 'text-[#4B505A] hover:text-[#8A8F99]'
           }`}
         >

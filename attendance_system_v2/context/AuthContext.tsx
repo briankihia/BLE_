@@ -73,6 +73,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
     }, []);
 
+    // Sync token state on background automatic token refresh / logout
+    useEffect(() => {
+        const handleTokenRefreshed = (e: any) => {
+            if (e.detail) {
+                setToken(e.detail);
+                const storedRefresh = localStorage.getItem('auth_refresh');
+                if (storedRefresh) setRefreshToken(storedRefresh);
+            }
+        };
+
+        const handleLoggedOut = () => {
+            setToken(null);
+            setRefreshToken(null);
+            setUser(null);
+            toast.error('Session expired. Please log in again.');
+            router.push('/login');
+        };
+
+        window.addEventListener('auth:token-refreshed' as any, handleTokenRefreshed);
+        window.addEventListener('auth:logged-out' as any, handleLoggedOut);
+
+        return () => {
+            window.removeEventListener('auth:token-refreshed' as any, handleTokenRefreshed);
+            window.removeEventListener('auth:logged-out' as any, handleLoggedOut);
+        };
+    }, [router]);
+
     // Automatic Cloud Reconciliation: Sync pending offline sessions & tickets when online
     useEffect(() => {
         const triggerBackgroundSync = async () => {

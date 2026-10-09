@@ -344,7 +344,7 @@ export default function LecturerSession() {
 
     if (sessionId) {
         return (
-            <div className="flex flex-col md:h-screen md:max-h-screen min-h-screen bg-background overflow-y-auto md:overflow-hidden pb-20 md:pb-0">
+            <div className="flex flex-col md:h-screen md:max-h-screen min-h-screen bg-background overflow-y-auto md:overflow-hidden pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
                 {/* Header / Controls */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-3 gap-3 border-b bg-card z-10 w-full">
                     <div className="font-semibold px-2 text-sm sm:text-base md:text-lg">
@@ -535,7 +535,7 @@ export default function LecturerSession() {
     }
 
     return (
-        <div className="flex items-center justify-center min-h-[75vh] px-5 py-6 text-[#F2F3EF]">
+        <div className="flex items-center justify-center min-h-[75vh] px-5 py-6 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] text-[#F2F3EF]">
             <div className="w-full max-w-md bg-[#131519] border border-[#1C1F25] rounded-[18px] p-6 shadow-xl space-y-6">
                 <div className="text-center space-y-1">
                     <div className="font-display font-semibold text-xl text-[#F2F3EF]">{terms.startAttendanceSession}</div>

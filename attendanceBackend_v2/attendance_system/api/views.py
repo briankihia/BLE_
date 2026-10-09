@@ -494,18 +494,25 @@ class BiometricView(APIView):
         # Device Check
         require_liveness = False
         primary_device = str(request.user.primary_device_id).strip() if request.user.primary_device_id else ''
+        clean_device = str(device_id).strip() if device_id else ''
         
         if primary_device and primary_device not in ['', 'None', 'null', 'undefined']:
-            if device_id != primary_device:
+            if clean_device != primary_device:
                 require_liveness = True
                 if request.data.get('liveness_verified') != True:
                      return Response({"status": "REQUIRE_LIVENESS", "message": "Unrecognized device. Face scan required."}, status=status.HTTP_200_OK)
         else:
-            # Auto-bind the device ID on first fingerprint verification success
-            if device_id and str(device_id).strip() not in ['', 'None', 'null', 'undefined']:
-                request.user.primary_device_id = device_id
-                request.user.save()
-                print(f" [DEVICE BIND] Automatically linked device '{device_id}' to student '{request.user.username}' on attendance verification.")
+            # Auto-bind the device ID on first fingerprint verification success if not already claimed
+            if clean_device and clean_device not in ['', 'None', 'null', 'undefined']:
+                other_user = User.objects.filter(primary_device_id=clean_device).exclude(id=request.user.id).first()
+                if not other_user:
+                    request.user.primary_device_id = clean_device
+                    request.user.save()
+                    print(f" [DEVICE BIND] Automatically linked device '{clean_device}' to student '{request.user.username}' on attendance verification.")
+                else:
+                    # Device already claimed by another user -> Require Face scan
+                    if request.data.get('liveness_verified') != True:
+                        return Response({"status": "REQUIRE_LIVENESS", "message": "Device is registered to another account. Face scan required."}, status=status.HTTP_200_OK)
 
         session = get_object_or_404(LectureSession, id=session_id)
         record = get_object_or_404(AttendanceRecord, student=request.user, session=session)
@@ -954,9 +961,28 @@ class BiometricRegisterVerifyView(APIView):
         if not device_id:
              return Response({"error": "Missing device_id parameter"}, status=status.HTTP_400_BAD_REQUEST)
 
+        clean_device = str(device_id).strip()
+        if clean_device in ['', 'None', 'null', 'undefined']:
+             return Response({"error": "Invalid device_id provided"}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
+             # 1. Prevent overwriting an already bound device without Admin Reset
+             existing_binding = str(user.primary_device_id).strip() if user.primary_device_id else ''
+             if existing_binding and existing_binding not in ['', 'None', 'null', 'undefined']:
+                 if existing_binding != clean_device:
+                     return Response({
+                         "error": "This account is already linked to another device. Please contact your lecturer or administrator to reset your device."
+                     }, status=status.HTTP_400_BAD_REQUEST)
+
+             # 2. Prevent multiple students from registering the exact same physical device
+             other_user = User.objects.filter(primary_device_id=clean_device).exclude(id=user.id).first()
+             if other_user:
+                 return Response({
+                     "error": "This physical device is already registered to another account."
+                 }, status=status.HTTP_400_BAD_REQUEST)
+
              # Bind the device to the user
-             user.primary_device_id = device_id
+             user.primary_device_id = clean_device
              user.save()
              
              return Response({"status": "REGISTERED", "message": "Biometric device linked successfully"})

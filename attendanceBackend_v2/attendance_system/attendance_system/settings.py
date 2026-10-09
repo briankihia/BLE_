@@ -11,7 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 from pathlib import Path
-
+from datetime import timedelta
 import os
 import dj_database_url
 from dotenv import load_dotenv
@@ -225,12 +225,26 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'anon': '120/minute',
         'user': '300/minute',
-        'auth': '30/minute',
-        'biometric': '30/minute',
-        'handshake': '60/minute',
-        'heartbeat': '60/minute',
-        'admin': '60/minute',
+        'auth': '60/minute',
+        'biometric': '60/minute',
+        'handshake': '120/minute',
+        'heartbeat': '120/minute',
+        'admin': '300/minute',
     }
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(days=7),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=60),
+    'ROTATE_REFRESH_TOKENS': False,
+    'BLACKLIST_AFTER_ROTATION': False,
+    'UPDATE_LAST_LOGIN': False,
+    'ALGORITHM': 'HS256',
+    'SIGNING_KEY': SECRET_KEY,
+    'AUTH_HEADER_TYPES': ('Bearer',),
+    'AUTH_HEADER_NAME': 'HTTP_AUTHORIZATION',
+    'USER_ID_FIELD': 'id',
+    'USER_ID_CLAIM': 'user_id',
 }
 
 # Security Hardening & Headers

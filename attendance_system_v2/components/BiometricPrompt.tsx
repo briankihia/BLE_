@@ -2,15 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { apiRequest, endpoints } from '@/lib/api';
-import { Fingerprint, CheckCircle, ShieldAlert, Camera, ChevronRight, KeyRound, WifiOff } from 'lucide-react';
+import { Fingerprint, CheckCircle, ShieldAlert, Camera, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import FaceScanner from './FaceScanner';
 import SignaturePad from './SignaturePad';
 import { useAuth } from '@/context/AuthContext';
 import { useTerminology } from '@/hooks/use-terminology';
-import { unlockWithOfflinePin, hasOfflineVault } from '@/lib/offlineAuth';
 import { generateStudentAttendanceTicket } from '@/lib/offlineBLE';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
 interface BiometricPromptProps {
@@ -21,7 +19,7 @@ interface BiometricPromptProps {
     onCancel: () => void;
 }
 
-type ViewState = 'SELECTION' | 'WEBAUTHN_PROMPT' | 'FACE_SCAN' | 'OFFLINE_PIN' | 'VERIFYING' | 'SUCCESS' | 'ERROR' | 'SIGNATURE';
+type ViewState = 'SELECTION' | 'WEBAUTHN_PROMPT' | 'FACE_SCAN' | 'VERIFYING' | 'SUCCESS' | 'ERROR' | 'SIGNATURE';
 
 export default function BiometricPrompt({
     sessionId,
@@ -36,8 +34,6 @@ export default function BiometricPrompt({
     const [errorMessage, setErrorMessage] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
     const [isSubmittingSignature, setIsSubmittingSignature] = useState(false);
-    const [pin, setPin] = useState('');
-    const [hasVault, setHasVault] = useState(false);
     const [methods, setMethods] = useState({
         face: initialHasFace,
         finger: initialHasFingerprint
@@ -45,12 +41,9 @@ export default function BiometricPrompt({
     const [isLoading, setIsLoading] = useState(true);
     const abortControllerRef = useRef<AbortController | null>(null);
 
-    // Initial fetch of biometric status and offline vault
+    // Initial fetch of biometric status
     useEffect(() => {
         const checkStatus = async () => {
-            const vaultPresent = await hasOfflineVault();
-            setHasVault(vaultPresent);
-
             try {
                 const status = await apiRequest<{ has_face_registered: boolean; has_fingerprint_registered: boolean }>(endpoints.biometricStatus);
                 setMethods({
@@ -189,38 +182,6 @@ export default function BiometricPrompt({
         }
     };
 
-    const handlePinVerify = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (pin.length < 4) {
-            toast.error('Please enter your 4–8 digit PIN');
-            return;
-        }
-
-        setIsProcessing(true);
-        try {
-            const unlockRes = await unlockWithOfflinePin(pin);
-            if (!unlockRes.success) {
-                throw new Error(unlockRes.error || 'Invalid Offline PIN');
-            }
-
-            await generateStudentAttendanceTicket({
-                student: user || unlockRes.user,
-                detectedToken: String(sessionId),
-                sessionId: String(sessionId),
-                verificationMethod: 'PIN'
-            });
-
-            toast.success('Offline PIN verified successfully!');
-            handleSuccess();
-        } catch (err: any) {
-            console.error('PIN verification failed:', err);
-            toast.error(err.message || 'Incorrect Offline PIN');
-            setErrorMessage(err.message || 'Incorrect PIN');
-        } finally {
-            setIsProcessing(false);
-        }
-    };
-
     const handleSuccess = () => {
         setView('SIGNATURE');
         toast.success(user?.tenant_type === 'ENTERPRISE' ? 'Identity verified! Please sign to complete clock-in.' : 'Identity verified! Please sign to complete attendance.');
@@ -306,23 +267,6 @@ export default function BiometricPrompt({
                                 </div>
                                 <ChevronRight className="w-5 h-5 text-[#4B505A] group-hover:text-[#AEB8FF] transition-colors" />
                             </button>
-
-                            {/* Method B: Offline PIN */}
-                            <button
-                                onClick={() => setView('OFFLINE_PIN')}
-                                className="w-full flex items-center justify-between p-4 rounded-xl border border-[#3ED6B8]/30 bg-[#173F38]/20 hover:border-[#3ED6B8] transition-all group active:scale-[0.99]"
-                            >
-                                <div className="flex items-center space-x-3">
-                                    <div className="p-2.5 rounded-lg bg-[#173F38] text-[#3ED6B8]">
-                                        <KeyRound className="w-6 h-6" />
-                                    </div>
-                                    <div className="text-left">
-                                        <div className="font-semibold text-sm text-[#3ED6B8]">Offline PIN (Method B)</div>
-                                        <div className="text-xs text-[#8A8F99]">Instant offline password/PIN</div>
-                                    </div>
-                                </div>
-                                <ChevronRight className="w-5 h-5 text-[#3ED6B8] group-hover:translate-x-0.5 transition-transform" />
-                            </button>
                         </div>
 
                         <button
@@ -331,54 +275,6 @@ export default function BiometricPrompt({
                         >
                             Cancel
                         </button>
-                    </div>
-                )}
-
-                {/* OFFLINE PIN VIEW (METHOD B) */}
-                {view === 'OFFLINE_PIN' && (
-                    <div className="space-y-5">
-                        <div className="text-center">
-                            <div className="w-12 h-12 rounded-xl bg-[#173F38] text-[#3ED6B8] flex items-center justify-center mx-auto mb-3 border border-[#3ED6B8]/30">
-                                <KeyRound size={24} />
-                            </div>
-                            <h3 className="font-display font-semibold text-lg text-[#F2F3EF]">Enter Offline PIN</h3>
-                            <p className="text-xs text-[#8A8F99] mt-1">
-                                Enter your 4–8 digit PIN to confirm attendance offline.
-                            </p>
-                        </div>
-
-                        <form onSubmit={handlePinVerify} className="space-y-4">
-                            <Input
-                                type="password"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                maxLength={8}
-                                placeholder="••••"
-                                value={pin}
-                                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                                autoFocus
-                                required
-                                className="bg-[#191C22] border-[#24272E] text-center tracking-widest text-xl font-mono text-[#F2F3EF] placeholder:text-[#4B505A] rounded-xl h-12 focus:border-[#3ED6B8]"
-                            />
-
-                            <div className="flex gap-2">
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    onClick={() => setView('SELECTION')}
-                                    className="flex-1 text-[#8A8F99] hover:bg-[#191C22] rounded-xl text-xs"
-                                >
-                                    Back
-                                </Button>
-                                <Button
-                                    type="submit"
-                                    disabled={isProcessing || pin.length < 4}
-                                    className="flex-1 bg-[#3ED6B8] hover:bg-[#3ED6B8]/90 text-black font-semibold rounded-xl text-xs shadow-md"
-                                >
-                                    {isProcessing ? 'Verifying...' : 'Verify PIN'}
-                                </Button>
-                            </div>
-                        </form>
                     </div>
                 )}
 
